@@ -25,6 +25,7 @@
 - `Cage Offset`: ケージ膨張量
 - `Margin`: ベイク余白
 - `Keep Cage Object`: ケージ保持
+- `Show Viewport Progress`: ビューポート左上に進捗表示
 
 ## 困ったとき
 - `メッシュを2つ選択し、転送先をアクティブにしてください。`

@@ -18,19 +18,74 @@ AbSelectBaker - Bake Transfer With Cage
 - B を複製してケージを生成し、Shrink/Fatten で膨張
 - ベイク画像名が重複する場合は .001, .002... を自動付与して新規作成
 - ベイク後、画像を pack し Base Color に割り当て
+- 必要ならビューポート左上に進捗テキストを表示
 """
 import bpy
+import blf
 
 
 bl_info = {
     "name": "Bake Transfer With Cage",
     "author": "OpenAI / deathponta",
-    "version": (1, 1, 6),
+    "version": (1, 1, 7),
     "blender": (5, 1, 1),
     "location": "Text Editor > Run Script (auto invoke dialog)",
     "description": "Bake appearance from source mesh to target mesh using cage, while temporarily aligning positions.",
     "category": "Object",
 }
+
+
+VIEWPORT_PROGRESS_HANDLE = None
+VIEWPORT_PROGRESS_TEXT = ""
+
+
+def draw_viewport_progress():
+    if not VIEWPORT_PROGRESS_TEXT:
+        return
+
+    font_id = 0
+    blf.position(font_id, 20, 60, 0)
+    blf.size(font_id, 16)
+    blf.draw(font_id, VIEWPORT_PROGRESS_TEXT)
+
+
+def tag_view3d_redraw(context):
+    screen = getattr(context, "screen", None)
+    if screen is None:
+        return
+
+    for area in screen.areas:
+        if area.type == 'VIEW_3D':
+            area.tag_redraw()
+
+
+def enable_viewport_progress(context):
+    global VIEWPORT_PROGRESS_HANDLE
+    if VIEWPORT_PROGRESS_HANDLE is None:
+        VIEWPORT_PROGRESS_HANDLE = bpy.types.SpaceView3D.draw_handler_add(
+            draw_viewport_progress,
+            (),
+            'WINDOW',
+            'POST_PIXEL',
+        )
+    tag_view3d_redraw(context)
+
+
+def update_viewport_progress(context, message):
+    global VIEWPORT_PROGRESS_TEXT
+    VIEWPORT_PROGRESS_TEXT = message
+    tag_view3d_redraw(context)
+
+
+def disable_viewport_progress(context):
+    global VIEWPORT_PROGRESS_HANDLE
+    global VIEWPORT_PROGRESS_TEXT
+
+    VIEWPORT_PROGRESS_TEXT = ""
+    if VIEWPORT_PROGRESS_HANDLE is not None:
+        bpy.types.SpaceView3D.draw_handler_remove(VIEWPORT_PROGRESS_HANDLE, 'WINDOW')
+        VIEWPORT_PROGRESS_HANDLE = None
+    tag_view3d_redraw(context)
 
 
 def get_selected_meshes(context):
@@ -286,11 +341,13 @@ def assign_cage_object_compat(scene, cage_obj):
     bake.cage_object = cage_obj.name
 
 
-def report_progress(operator, wm, step_index, step_total, message):
+def report_progress(operator, context, wm, step_index, step_total, message):
     text = f"[{step_index}/{step_total}] {message}"
     print(f"[AbSelectBaker] {text}")
     operator.report({'INFO'}, text)
     wm.progress_update(step_index)
+    if operator.show_viewport_progress:
+        update_viewport_progress(context, text)
 
 
 class OBJECT_OT_bake_transfer_with_cage(bpy.types.Operator):
@@ -337,6 +394,12 @@ class OBJECT_OT_bake_transfer_with_cage(bpy.types.Operator):
         default=False,
     )
 
+    show_viewport_progress: bpy.props.BoolProperty(
+        name="Show Viewport Progress",
+        description="3D View 左上に進捗テキストを表示する",
+        default=True,
+    )
+
     def execute(self, context):
         source_obj, target_obj = get_selected_meshes(context)
         if source_obj is None or target_obj is None:
@@ -367,31 +430,33 @@ class OBJECT_OT_bake_transfer_with_cage(bpy.types.Operator):
         try:
             wm.progress_begin(0, step_total)
             progress_started = True
+            if self.show_viewport_progress:
+                enable_viewport_progress(context)
 
             current_step = "事前条件確認"
-            report_progress(self, wm, 1, step_total, current_step)
+            report_progress(self, context, wm, 1, step_total, current_step)
 
             current_step = "共有マテリアル分離"
             separated_count = separate_shared_materials(source_obj, target_obj)
-            report_progress(self, wm, 2, step_total, f"{current_step} ({separated_count}スロット)")
+            report_progress(self, context, wm, 2, step_total, f"{current_step} ({separated_count}スロット)")
 
             current_step = "UV確認・自動生成"
             ensure_target_uv_map(context, target_obj)
-            report_progress(self, wm, 3, step_total, current_step)
+            report_progress(self, context, wm, 3, step_total, current_step)
 
             current_step = "Objectモードに切替"
             if context.object and context.object.mode != 'OBJECT':
                 bpy.ops.object.mode_set(mode='OBJECT')
-            report_progress(self, wm, 4, step_total, current_step)
+            report_progress(self, context, wm, 4, step_total, current_step)
 
             current_step = "レンダーエンジンを Cycles に設定"
             ensure_cycles(context)
-            report_progress(self, wm, 5, step_total, current_step)
+            report_progress(self, context, wm, 5, step_total, current_step)
 
             # source -> target 位置へ移動
             current_step = "ベイク元をベイク先位置へ一時移動"
             source_obj.location = source_obj.location + align_delta
-            report_progress(self, wm, 6, step_total, current_step)
+            report_progress(self, context, wm, 6, step_total, current_step)
 
             # ベイク先画像を準備
             current_step = "ベイク先画像ノードを準備"
@@ -401,29 +466,29 @@ class OBJECT_OT_bake_transfer_with_cage(bpy.types.Operator):
                 width=self.image_width,
                 height=self.image_height,
             )
-            report_progress(self, wm, 7, step_total, current_step)
+            report_progress(self, context, wm, 7, step_total, current_step)
 
             # target 位置でケージ作成
             current_step = "ケージオブジェクトを作成"
             cage_obj = create_cage_object(context, target_obj, self.cage_offset)
-            report_progress(self, wm, 8, step_total, current_step)
+            report_progress(self, context, wm, 8, step_total, current_step)
 
             # Bake 設定
             current_step = "Bake 設定を適用"
             set_bake_settings(scene, margin=self.margin)
             assign_cage_object_compat(scene, cage_obj)
-            report_progress(self, wm, 9, step_total, current_step)
+            report_progress(self, context, wm, 9, step_total, current_step)
 
             # 選択状態を source -> target(active) に整える
             current_step = "選択状態をベイク用に調整"
             safe_select_for_bake(context, source_obj, target_obj)
-            report_progress(self, wm, 10, step_total, current_step)
+            report_progress(self, context, wm, 10, step_total, current_step)
 
             # ベイク実行
             current_step = "ベイク実行"
             bpy.ops.object.bake(type='DIFFUSE')
             image.pack()
-            report_progress(self, wm, 11, step_total, f"{current_step} + 画像を pack")
+            report_progress(self, context, wm, 11, step_total, f"{current_step} + 画像を pack")
 
             # ベイク画像を Base Color に割り当て
             assign_baked_image_to_base_color(target_obj, image_node)
@@ -446,6 +511,8 @@ class OBJECT_OT_bake_transfer_with_cage(bpy.types.Operator):
             restore_render_bake_settings(scene, backup_settings)
             if progress_started:
                 wm.progress_end()
+            if self.show_viewport_progress:
+                disable_viewport_progress(context)
 
         self.report({'INFO'}, f"ベイク完了: {image.name if image else 'image'}")
         return {'FINISHED'}
