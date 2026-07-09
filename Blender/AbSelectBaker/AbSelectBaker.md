@@ -2,13 +2,16 @@
 
 ## 対応バージョン
 - Blender `5.1.1`
-- Script `1.1.6`
+- Script `1.1.9`
 
 ## 使い方
-1. ベイク元Aを選択
-2. ベイク先Bを最後に選択してアクティブにする
-3. Text Editorで `AbSelectBaker.py` を `Run Script`
-4. 自動表示ダイアログで実行
+1. `AbSelectBaker` フォルダ自体を ZIP 化する
+   - ZIP直下が `AbSelectBaker/__init__.py` になる形にする
+2. 作成した ZIP を Blender にD&Dしてインストール
+3. 3D Viewで `N` キーを押し、サイドバー > Tool > AbSelectBaker を開く
+4. ベイク元Aを選択
+5. ベイク先Bを最後に選択してアクティブにする
+6. `Bake Transfer With Cage` を実行
 
 ## 最低限の動作
 - 2メッシュ選択時のみ実行（B=アクティブ）

@@ -6,10 +6,10 @@ AbSelectBaker - Bake Transfer With Cage
 - 5.1.1
 
 使い方:
-1. ベイク元Aを選択
-2. ベイク先Bを最後に選択してアクティブにする
-3. Text Editor でこのスクリプトを Run Script
-4. 自動表示されるダイアログでパラメータを設定して実行
+1. AbSelectBaker フォルダを Zip 化して Blender に D&D インストール
+2. ベイク元Aを選択
+3. ベイク先Bを最後に選択してアクティブにする
+4. 3D View の Sidebar > Tool > AbSelectBaker から実行
 
 内部動作:
 - A/B が同一マテリアルを共有している場合、B側マテリアルを複製して分離
@@ -26,10 +26,10 @@ import blf
 
 bl_info = {
     "name": "Bake Transfer With Cage",
-    "author": "OpenAI / deathponta",
-    "version": (1, 1, 7),
+    "author": "deathponta",
+    "version": (1, 1, 9),
     "blender": (5, 1, 1),
-    "location": "Text Editor > Run Script (auto invoke dialog)",
+    "location": "View3D > Sidebar > Tool > AbSelectBaker",
     "description": "Bake appearance from source mesh to target mesh using cage, while temporarily aligning positions.",
     "category": "Object",
 }
@@ -525,8 +525,35 @@ def menu_func(self, context):
     self.layout.operator(OBJECT_OT_bake_transfer_with_cage.bl_idname)
 
 
+class VIEW3D_PT_ab_select_baker(bpy.types.Panel):
+    bl_label = "AbSelectBaker"
+    bl_idname = "VIEW3D_PT_ab_select_baker"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "Tool"
+
+    def draw(self, context):
+        layout = self.layout
+        source_obj, target_obj = get_selected_meshes(context)
+
+        if source_obj is not None and target_obj is not None:
+            col = layout.column(align=True)
+            col.label(text=f"Source: {source_obj.name}")
+            col.label(text=f"Target: {target_obj.name}")
+        else:
+            layout.label(text="Select 2 meshes.")
+            layout.label(text="Active object is target.")
+
+        layout.operator(
+            OBJECT_OT_bake_transfer_with_cage.bl_idname,
+            text="Bake Transfer With Cage",
+            icon='RENDER_STILL',
+        )
+
+
 classes = (
     OBJECT_OT_bake_transfer_with_cage,
+    VIEW3D_PT_ab_select_baker,
 )
 
 
