@@ -376,6 +376,35 @@
     </Setter>
   </Style>
 
+  <Style TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <StackPanel Orientation="Horizontal" Background="Transparent">
+            <Border x:Name="Box" Width="17" Height="17" CornerRadius="5.5" Background="{StaticResource Ice}"
+                    BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.8">
+              <Path x:Name="Check" Visibility="Hidden" Data="M0,3.5 L3,6.5 L8.5,0" Stroke="{StaticResource Ice}" StrokeThickness="2.2"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ContentPresenter Margin="5,0,0,0" VerticalAlignment="Center"/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Cherry}"/>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{StaticResource Cherry}"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Cherry}"/>
+              <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- 右クリックメニュー -->
   <Style TargetType="ContextMenu">
     <Setter Property="FontFamily" Value="{StaticResource Round}"/>
@@ -484,7 +513,7 @@
   <DataTemplate x:Key="Tile">
     <StackPanel>
       <local:Thumbnail Width="112" Height="112"/>
-      <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontSize="13" LineHeight="18" LineStackingStrategy="BlockLineHeight" MaxHeight="36" Margin="0,4,0,0"
+      <TextBlock Text="{Binding Name}" ToolTip="{Binding FullPath, Mode=OneWay}" FontSize="13" LineHeight="18" LineStackingStrategy="BlockLineHeight" MaxHeight="36" Margin="0,4,0,0"
                  TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
     </StackPanel>
   </DataTemplate>

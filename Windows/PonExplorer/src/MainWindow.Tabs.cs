@@ -40,8 +40,9 @@ public partial class MainWindow
     async Task SwitchTo(Tab next)
     {
         if (next == tab) return;
-        tab.Selection = Selected.Select(e => e.FullPath).ToList();
-        tab.Offset = ListScroll?.VerticalOffset ?? 0;
+        (tab.Selection, var offset) = KeptPlace();
+        tab.Offset = offset ?? 0;
+        StopSearch();
         loading.Cancel();
         moving = null;
 
@@ -88,6 +89,8 @@ public partial class MainWindow
         RemoveTab(target);
         target.Entries = null;
         target.Extension = null;
+        target.Search = "";
+        target.DropIndex();
         closedTabs.Add((target, index));
         if (closedTabs.Count > ClosedLimit) closedTabs.RemoveAt(0);
     }
@@ -224,6 +227,7 @@ public partial class MainWindow
         window.SidebarColumn.Width = new GridLength(SidebarColumn.ActualWidth);
         (window.sortColumn, window.sortDescending) = (sortColumn, sortDescending);
         window.ShowSort();
+        window.DeepBox.IsChecked = DeepBox.IsChecked;
         window.ShowView(thumbnails);
         // 倍率の違うモニターへ落としてもずれないよう、画素の座標で置く。タブがポインターの真下に来る
         window.SourceInitialized += (_, _) =>

@@ -8,7 +8,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace PonExplorer;
 
@@ -30,14 +29,7 @@ public partial class MainWindow : Window
 {
     const string BookmarkFormat = "PonExplorer.Bookmark";
 
-    static readonly TimeSpan ShortestWait = TimeSpan.FromMilliseconds(500);
-    static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(30);
-
-    readonly DispatcherTimer reloadTimer = new() { Interval = ShortestWait };
-    long lastAutoReload;
-    bool staleWhileMinimized;
     CancellationTokenSource loading = new();
-    FileSystemWatcher? watcher;
     List<string> bookmarks = [];
     List<Entry> entries = [];
     ListCollectionView? view;
@@ -58,6 +50,10 @@ public partial class MainWindow : Window
     public MainWindow(string? startFolder, Tab? torn = null)
     {
         InitializeComponent();
+        reloadTimer = new QuietTimer(AutoReload);
+        searchTimer = new QuietTimer(AutoSearch);
+        touchedTimer.Tick += TouchedTimer_Tick;
+        ListColumns.Columns.Remove(LocationColumn); // 検索結果の時だけ入れる
         EmptyIcon.Source = Icons.Folder;
         TabStrip.ItemsSource = tabs;
 
@@ -72,17 +68,6 @@ public partial class MainWindow : Window
         ShowView(settings.Thumbnails);
         ShowColor(settings.Hue, settings.Vividness);
 
-        reloadTimer.Tick += async (_, _) =>
-        {
-            reloadTimer.Stop();
-            if (WindowState == WindowState.Minimized)
-            {
-                staleWhileMinimized = true;
-                return;
-            }
-            lastAutoReload = Stopwatch.GetTimestamp();
-            await Reload();
-        };
         StateChanged += async (_, _) =>
         {
             if (WindowState == WindowState.Minimized || !staleWhileMinimized) return;
@@ -114,6 +99,8 @@ public partial class MainWindow : Window
         if (!SamePath(current, folder))
         {
             tab.Extension = null;
+            tab.Search = "";
+            tab.DropIndex();
             if (record)
             {
                 tab.Back.Push(current);
@@ -133,6 +120,7 @@ public partial class MainWindow : Window
         CrumbScroll.UpdateLayout();
         CrumbScroll.ScrollToRightEnd();
         EndEdit();
+        ShowSearch();
         Watch(current);
         ShowPlaces();
         ShowHistory();
@@ -177,7 +165,15 @@ public partial class MainWindow : Window
         var folder = current;
         var loaded = await Load(folder);
         if (loaded is null || !SamePath(folder, current)) return;
-        ShowEntries(loaded, Selected.Select(e => e.FullPath).ToList(), ListScroll?.VerticalOffset ?? 0);
+        var (select, offset) = KeptPlace();
+        ShowEntries(loaded, select, offset);
+    }
+
+    // 検索の控えも捨てて、今のディスクの中身を映す
+    async Task Refresh()
+    {
+        tab.DropIndex();
+        await Reload();
     }
 
     async Task GoBack()
@@ -211,44 +207,6 @@ public partial class MainWindow : Window
         if (Path.GetDirectoryName(current) is { } parent) await Navigate(parent, select: current);
     }
 
-    void Watch(string folder)
-    {
-        watcher?.Dispose();
-        watcher = null;
-        reloadTimer.Stop();
-        staleWhileMinimized = false;
-        try
-        {
-            // サイズや日時の変化まで追うと、書き込み中のログなどで読み直しが止まらなくなる
-            var next = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName };
-            void Changed() => Dispatcher.BeginInvoke(() =>
-            {
-                if (watcher == next) ScheduleReload();
-            });
-            next.Created += (_, _) => Changed();
-            next.Deleted += (_, _) => Changed();
-            next.Renamed += (_, _) => Changed();
-            next.Error += (_, _) => Changed();
-            watcher = next;
-            next.EnableRaisingEvents = true;
-        }
-        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
-        {
-            // 監視できない共有フォルダは F5 で更新する
-            watcher?.Dispose();
-            watcher = null;
-        }
-    }
-
-    // 変化が続くフォルダでは待ち時間を倍々に延ばし、ディスクの読み取りを抑える
-    void ScheduleReload()
-    {
-        if (reloadTimer.IsEnabled || staleWhileMinimized) return;
-        var busy = lastAutoReload != 0 && Stopwatch.GetElapsedTime(lastAutoReload) < reloadTimer.Interval * 2;
-        reloadTimer.Interval = busy ? TimeSpan.FromTicks(Math.Min(reloadTimer.Interval.Ticks * 2, LongestWait.Ticks)) : ShortestWait;
-        reloadTimer.Start();
-    }
-
     // ---- 一覧とフィルタ ----
 
     IEnumerable<Entry> Selected => FileList.SelectedItems.Cast<Entry>();
@@ -259,25 +217,49 @@ public partial class MainWindow : Window
     void ShowEntries(List<Entry> next, IReadOnlyCollection<string> select, double? offset)
     {
         entries = tab.Entries = next;
-        var choices = entries.Where(e => !e.IsFolder)
+        if (IsDeep)
+        {
+            restoring = (select, offset);
+            SearchDeep(true);
+            return;
+        }
+        StopSearch();
+        ShowFolder(select, offset);
+    }
+
+    void ShowFolder(IReadOnlyCollection<string> select, double? offset)
+    {
+        hits = null;
+        ShowChoices(entries.Where(e => !e.IsFolder)
             .GroupBy(e => e.Extension)
             .OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => new FilterChoice(g.Key, g.Count()))
             .Prepend(new FilterChoice(null, entries.Count))
-            .ToList();
+            .ToList());
+        ShowRows(new ListCollectionView(entries) { CustomSort = new EntryComparer(sortColumn, sortDescending), Filter = Matches }, select, offset);
+        ShowEmpty();
+        ShowStatus();
+    }
+
+    void ShowChoices(List<FilterChoice> choices)
+    {
         var chosen = choices.Find(c => c.Extension == tab.Extension) ?? choices[0];
         tab.Extension = chosen.Extension;
-
         updatingFilter = true;
-        FilterBox.ItemsSource = choices;
+        // 検索の途中経過が届くたびに差し替えると、開いているプルダウンが選びにくい
+        if (FilterBox.ItemsSource is not List<FilterChoice> shown || !shown.SequenceEqual(choices)) FilterBox.ItemsSource = choices;
         FilterBox.SelectedItem = chosen;
         updatingFilter = false;
+    }
 
-        view = new ListCollectionView(entries) { CustomSort = new EntryComparer(sortColumn, sortDescending), Filter = Matches };
+    void ShowRows(ListCollectionView next, IReadOnlyCollection<string> select, double? offset)
+    {
+        view = next;
+        ShowLocationColumn(hits is not null);
         FileList.ItemsSource = view;
         FileList.SelectedItem = null;
         var wanted = select.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var selected = view.Cast<Entry>().Where(e => wanted.Contains(e.FullPath)).ToList();
+        var selected = wanted.Count == 0 ? [] : view.Cast<Entry>().Where(e => wanted.Contains(e.FullPath)).ToList();
         foreach (var entry in selected) FileList.SelectedItems.Add(entry);
         if (offset is { } row)
         {
@@ -286,24 +268,31 @@ public partial class MainWindow : Window
             FileList.UpdateLayout(); // ここで確定させないと、直後の読み直しが 0 行目と見なす
         }
         else if (selected.Count > 0) FileList.ScrollIntoView(selected[0]);
-        EmptyView.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ShowStatus();
     }
 
-    bool Matches(object item) => tab.Extension is null || item is Entry { IsFolder: false } entry && entry.Extension == tab.Extension;
+    void ShowEmpty()
+    {
+        var stillSearching = hits is not null && !searchDone;
+        EmptyView.Visibility = view is { Count: > 0 } || stillSearching ? Visibility.Collapsed : Visibility.Visible;
+        EmptyText.Text = query.IsEmpty && entries.Count == 0 ? "空のフォルダ" : "見つからない";
+    }
+
+    bool Matches(object item) => item is Entry entry
+        && (tab.Extension is null || !entry.IsFolder && entry.Extension == tab.Extension)
+        && query.Matches(entry.Name);
 
     void FilterBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (updatingFilter || FilterBox.SelectedItem is not FilterChoice choice) return;
         tab.Extension = choice.Extension;
-        view?.Refresh();
-        ShowStatus();
+        ApplySearch();
     }
 
     void ShowStatus()
     {
         var shown = view?.Count ?? 0;
-        var text = tab.Extension is null ? $"{shown} 項目" : $"{shown} 項目を表示(全 {entries.Count} 項目)";
+        var text = hits is not null ? SearchStatus(hits)
+            : tab.Extension is null && query.IsEmpty ?$"{shown} 項目" : $"{shown} 項目を表示(全 {entries.Count} 項目)";
         var count = FileList.SelectedItems.Count;
         if (count > 0)
         {
@@ -323,8 +312,18 @@ public partial class MainWindow : Window
 
     void FileList_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!e.WidthChanged) return;
-        NameColumn.Width = Math.Max(160, e.NewSize.Width - ModifiedColumn.ActualWidth - TypeColumn.ActualWidth - SizeColumn.ActualWidth - 28);
+        if (e.WidthChanged) FitNameColumn();
+    }
+
+    void FitNameColumn() =>
+        NameColumn.Width = Math.Max(160, FileList.ActualWidth - ListColumns.Columns.Where(c => c != NameColumn).Sum(c => c.Width) - 28);
+
+    void ShowLocationColumn(bool show)
+    {
+        if (ListColumns.Columns.Contains(LocationColumn) == show) return;
+        if (show) ListColumns.Columns.Insert(1, LocationColumn);
+        else ListColumns.Columns.Remove(LocationColumn);
+        FitNameColumn();
     }
 
     void Header_Click(object sender, RoutedEventArgs e)
@@ -333,12 +332,13 @@ public partial class MainWindow : Window
         sortDescending = column == sortColumn && !sortDescending;
         sortColumn = column;
         ShowSort();
-        if (view is not null) view.CustomSort = new EntryComparer(sortColumn, sortDescending);
+        if (hits is not null) SearchDeep(false); // 先頭の件数しか出していないので、全部から選び直す
+        else if (view is not null) view.CustomSort = new EntryComparer(sortColumn, sortDescending);
     }
 
     void ShowSort()
     {
-        foreach (var (column, title) in new[] { (NameColumn, "名前"), (ModifiedColumn, "更新日時"), (TypeColumn, "種類"), (SizeColumn, "サイズ") })
+        foreach (var (column, title) in new[] { (NameColumn, "名前"), (LocationColumn, "場所"),(ModifiedColumn, "更新日時"), (TypeColumn, "種類"), (SizeColumn, "サイズ") })
         {
             var header = (GridViewColumnHeader)column.Header;
             header.Content = (string)header.Tag == sortColumn ? $"{title} {(sortDescending ? "▼" : "▲")}" : title;
@@ -350,6 +350,7 @@ public partial class MainWindow : Window
     void ShowView(bool asThumbnails)
     {
         thumbnails = asThumbnails;
+        if (watcher is not null) Watch(current); // 見張る変化の種類が変わる
         ListButton.IsChecked = !thumbnails;
         ThumbnailButton.IsChecked = thumbnails;
         FileList.View = thumbnails ? null : ListColumns;
@@ -366,7 +367,7 @@ public partial class MainWindow : Window
         }
     }
 
-    void SwitchView(bool asThumbnails)
+    async void SwitchView(bool asThumbnails)
     {
         if (asThumbnails != thumbnails)
         {
@@ -377,6 +378,7 @@ public partial class MainWindow : Window
             if (keep is not null) FileList.ScrollIntoView(keep);
         }
         FileList.Focus();
+        if (asThumbnails) await Reload(); // リスト表示の間に中身の変わったファイルを、古い絵のまま出さない
     }
 
     void ListButton_Click(object sender, RoutedEventArgs e) => SwitchView(false);
@@ -462,6 +464,7 @@ public partial class MainWindow : Window
     void FileList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         if (FileList.SelectedItems.Count == 0 || RowOf<ListViewItem>(e.OriginalSource) is null) e.Handled = true;
+        OpenLocationItem.Visibility = hits is not null ? Visibility.Visible : Visibility.Collapsed;
         AddBookmarkItem.IsEnabled = OpenInTabItem.IsEnabled = Selected.Any(x => x.IsFolder);
     }
 
@@ -764,7 +767,7 @@ public partial class MainWindow : Window
     async void Back_Click(object sender, RoutedEventArgs e) => await GoBack();
     async void Forward_Click(object sender, RoutedEventArgs e) => await GoForward();
     async void Up_Click(object sender, RoutedEventArgs e) => await GoUp();
-    async void Refresh_Click(object sender, RoutedEventArgs e) => await Reload();
+    async void Refresh_Click(object sender, RoutedEventArgs e) => await Refresh();
 
     async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -786,7 +789,13 @@ public partial class MainWindow : Window
             (ModifierKeys.Alt, Key.Left) => GoBack,
             (ModifierKeys.Alt, Key.Right) => GoForward,
             (ModifierKeys.Alt, Key.Up) => GoUp,
-            (ModifierKeys.None, Key.F5) => Reload,
+            (ModifierKeys.None, Key.F5) => Refresh,
+            (ModifierKeys.Control, Key.F or Key.E) or (ModifierKeys.None, Key.F3) => () =>
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                return Task.CompletedTask;
+            },
             (ModifierKeys.Control, Key.L) or (ModifierKeys.Alt, Key.D) or (ModifierKeys.None, Key.F4) => () =>
             {
                 BeginEdit();
@@ -828,6 +837,8 @@ public partial class MainWindow : Window
     {
         watcher?.Dispose();
         loading.Cancel();
+        searching.Cancel();
+        foreach (var open in tabs) open.DropIndex();
         SaveColor();
         var bounds = WindowState == WindowState.Normal ? new Rect(0, 0, Width, Height) : RestoreBounds;
         UpdateSettings(s =>

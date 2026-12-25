@@ -9,8 +9,17 @@
         UseLayoutRounding="True"
         PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseDown="Window_PreviewMouseDown"
         Activated="Window_Activated" Closing="Window_Closing">
+  <Window.Resources>
+    <local:RelativeFolder x:Key="RelativeFolder"/>
+  </Window.Resources>
   <DockPanel>
   <Border x:Name="TabBar" DockPanel.Dock="Top" Background="{DynamicResource SodaShade}" Padding="12,7,12,0">
+    <DockPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,6">
+      <TextBlock Text="フィルタ" VerticalAlignment="Center" Margin="0,0,8,0"/>
+      <ComboBox x:Name="FilterBox" Width="150" Height="32" SelectionChanged="FilterBox_SelectionChanged"
+                AutomationProperties.Name="拡張子フィルタ" ToolTip="選んだ拡張子のファイルだけを表示"/>
+    </StackPanel>
     <!-- + は最後のタブのすぐ右に付く。幅はタブ側の右余白で確保する -->
     <Grid HorizontalAlignment="Left">
       <ListBox x:Name="TabStrip" Margin="0,0,42,0" Style="{StaticResource TabStrip}" AutomationProperties.Name="タブ"
@@ -66,6 +75,7 @@
         </Border>
       </Popup>
     </Grid>
+    </DockPanel>
   </Border>
   <Grid Margin="12,10,12,8">
     <Grid.RowDefinitions>
@@ -93,11 +103,8 @@
         <Path Style="{StaticResource Glyph}" Data="M15.5,9 A6.5,6.5 0 1 1 13.2,4 M13.8,0.8 V4.6 H10"/>
       </Button>
 
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
-        <TextBlock Text="フィルタ" VerticalAlignment="Center" Margin="0,0,8,0"/>
-        <ComboBox x:Name="FilterBox" Width="160" Height="38" SelectionChanged="FilterBox_SelectionChanged"
-                  AutomationProperties.Name="拡張子フィルタ" ToolTip="選んだ拡張子のファイルだけを表示"/>
-        <Button x:Name="SettingsButton" Style="{StaticResource ToolButton}" Margin="8,0,0,0" Click="SettingsButton_Click"
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+        <Button x:Name="SettingsButton" Style="{StaticResource ToolButton}" Margin="0" Click="SettingsButton_Click"
                 ToolTip="設定" AutomationProperties.Name="設定">
           <Path Style="{StaticResource Glyph}" Data="M9,4 A5,5 0 1 1 8.99,4 Z M9,4 V1.4 M9,14 V16.6 M4,9 H1.4 M14,9 H16.6 M5.5,5.5 L3.6,3.6 M12.5,5.5 L14.4,3.6 M5.5,12.5 L3.6,14.4 M12.5,12.5 L14.4,14.4"/>
         </Button>
@@ -120,6 +127,28 @@
         </Popup>
       </StackPanel>
 
+      <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="2*"/>
+        <ColumnDefinition Width="*" MinWidth="250" MaxWidth="360"/>
+      </Grid.ColumnDefinitions>
+      <Border Grid.Column="1" Height="38" Margin="10,0,0,0" CornerRadius="19" Background="{StaticResource Ice}"
+              BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5">
+        <DockPanel>
+          <Path Style="{StaticResource Glyph}" Width="15" Height="15" StrokeThickness="2.2" Margin="13,0,0,0" VerticalAlignment="Center"
+                Data="M6,1.2 A4.8,4.8 0 1 1 5.99,1.2 Z M9.6,9.6 L13.6,13.6"/>
+          <CheckBox x:Name="DeepBox" DockPanel.Dock="Right" Margin="6,0,12,0" VerticalAlignment="Center" Content="サブフォルダも" FontSize="13"
+                    Click="DeepBox_Click" ToolTip="今のフォルダより下の、全部のフォルダから探す"/>
+          <Button x:Name="ClearSearchButton" DockPanel.Dock="Right" Style="{StaticResource TabClose}" Visibility="Collapsed"
+                  Click="ClearSearch_Click" ToolTip="検索をやめる (Esc)" AutomationProperties.Name="検索をやめる"/>
+          <Grid>
+            <TextBlock x:Name="SearchHint" Text="検索" Margin="9,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
+            <TextBox x:Name="SearchBox" Margin="6,0,0,0" VerticalContentAlignment="Center" BorderThickness="0" Background="Transparent"
+                     Foreground="{DynamicResource Ink}" SelectionBrush="{StaticResource Cherry}" ToolTip="名前で探す (Ctrl+F)"
+                     AutomationProperties.Name="検索" TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown"/>
+          </Grid>
+        </DockPanel>
+      </Border>
       <Border x:Name="AddressBar" Height="38" CornerRadius="19" Background="{StaticResource Ice}"
               BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5" Cursor="IBeam"
               MouseLeftButtonDown="AddressBar_MouseLeftButtonDown">
@@ -179,6 +208,7 @@
           </Grid>
         </DockPanel>
       </Border>
+      </Grid>
     </DockPanel>
 
     <Border x:Name="MessageBar" Grid.Row="1" Visibility="Collapsed" CornerRadius="12" Padding="14,8" Margin="0,0,0,10"
@@ -253,6 +283,7 @@
               <ContextMenu>
                 <MenuItem Header="開く" InputGestureText="Enter" Click="OpenSelected_Click"/>
                 <MenuItem x:Name="OpenInTabItem" Header="新しいタブで開く" Click="OpenSelectedInTab_Click"/>
+                <MenuItem x:Name="OpenLocationItem" Header="ファイルの場所を開く" Click="OpenLocation_Click"/>
                 <MenuItem Header="コピー" InputGestureText="Ctrl+C" Click="CopySelected_Click"/>
                 <MenuItem Header="パスをコピー" InputGestureText="Ctrl+Shift+C" Click="CopySelectedPath_Click"/>
                 <MenuItem x:Name="AddBookmarkItem" Header="ブックマークに追加" Click="AddSelectedBookmark_Click"/>
@@ -268,6 +299,15 @@
                         <Image Source="{Binding Icon}" Width="26" Height="26" Margin="2,0,9,0"/>
                         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                       </DockPanel>
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn x:Name="LocationColumn" Width="190">
+                  <GridViewColumnHeader Tag="Location"/>
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Folder, Mode=OneTime, Converter={StaticResource RelativeFolder}}" ToolTip="{Binding Folder, Mode=OneTime}"
+                                 Foreground="{DynamicResource InkSoft}" TextTrimming="CharacterEllipsis" Margin="2,0"/>
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
@@ -300,7 +340,7 @@
           </local:FileListView>
           <StackPanel x:Name="EmptyView" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
             <Image x:Name="EmptyIcon" Width="96" Height="96" Opacity="0.6"/>
-            <TextBlock Text="空のフォルダ" Foreground="{DynamicResource InkSoft}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+            <TextBlock x:Name="EmptyText" Text="空のフォルダ" Foreground="{DynamicResource InkSoft}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
           </StackPanel>
         </Grid>
       </Border>

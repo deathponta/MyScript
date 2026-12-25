@@ -27,7 +27,7 @@ static class SettingsStore
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     // 置き場所は exe の隣。PONEXPLORER_DATA は検証用
-    static string Folder => Environment.GetEnvironmentVariable("PONEXPLORER_DATA") is { Length: > 0 } dir ? dir : AppContext.BaseDirectory;
+    public static string Folder => Environment.GetEnvironmentVariable("PONEXPLORER_DATA") is { Length: > 0 } dir ? dir : AppContext.BaseDirectory;
 
     static string FilePath => Path.Combine(Folder, "local.settings");
 
