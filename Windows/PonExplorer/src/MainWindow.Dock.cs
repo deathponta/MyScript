@@ -14,7 +14,7 @@ public sealed record TabParcel(string Folder, string[] Back, string[] Forward, s
 // タブを別の窓のタブ列へ入れる。窓は別々に起動した PonExplorer のこともあるので、ウィンドウメッセージで渡す
 public partial class MainWindow
 {
-    const int CopyData = 0x4A;
+    const int CopyData = 0x4A, ClipboardChanged = 0x31D;
     const uint RootWindow = 2, AbortIfHung = 2;
     const uint HoverWait = 100, DropWait = 3000;
 
@@ -27,6 +27,8 @@ public partial class MainWindow
     {
         base.OnSourceInitialized(e);
         HwndSource.FromHwnd(Handle)!.AddHook(DockHook);
+        AddClipboardFormatListener(Handle);
+        PaintTitle();
     }
 
     IntPtr Handle => new WindowInteropHelper(this).Handle;
@@ -104,6 +106,11 @@ public partial class MainWindow
             ShowDockLine(slot);
             return slot is null ? 0 : 1;
         }
+        if (message == ClipboardChanged)
+        {
+            CutFiles.DropStale();
+            FileList.ShowCut();
+        }
         if (message != CopyData) return 0;
         var data = Marshal.PtrToStructure<CopyDataStruct>(lParam);
         if (data.Kind != (IntPtr)DockMessage || data.Size <= 0) return 0;
@@ -167,15 +174,15 @@ public partial class MainWindow
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    readonly record struct ScreenPoint(int X, int Y);
-
-    [StructLayout(LayoutKind.Sequential)]
     struct CopyDataStruct
     {
         public IntPtr Kind;
         public int Size;
         public IntPtr Data;
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool AddClipboardFormatListener(IntPtr window);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern uint RegisterWindowMessage(string name);

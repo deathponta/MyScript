@@ -18,8 +18,15 @@
   <SolidColorBrush x:Key="SodaEdge" Color="#5DB99A"/>
   <SolidColorBrush x:Key="TabHover" Color="#66FFFFFF"/>
   <SolidColorBrush x:Key="PanelEdge" Color="#00FFFFFF"/>
-  <SolidColorBrush x:Key="OnHeader" Color="#3F4B45"/>
   <SolidColorBrush x:Key="HeaderMark" Color="#D93A5B"/>
+  <!-- アドレスバー、検索、フィルタの中 -->
+  <SolidColorBrush x:Key="BoxBack" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="BoxInk" Color="#3F4B45"/>
+  <SolidColorBrush x:Key="BoxInkSoft" Color="#5F7269"/>
+  <SolidColorBrush x:Key="BoxEdge" Color="#5DB99A"/>
+  <SolidColorBrush x:Key="BoxArrow" Color="#5DB99A"/>
+  <SolidColorBrush x:Key="BoxHover" Color="#BFE9D8"/>
+  <SolidColorBrush x:Key="BoxMark" Color="#D93A5B"/>
   <!-- ブックマークの欄とファイル一覧の中。欄の色を決めた時は、その欄の中だけ下の List～ と一緒に置き換わる -->
   <SolidColorBrush x:Key="PanelBack" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="PanelInk" Color="#3F4B45"/>
@@ -33,7 +40,7 @@
 
   <FontFamily x:Key="Round">Zen Maru Gothic, HGMaruGothicMPRO, BIZ UDPGothic, Yu Gothic UI</FontFamily>
 
-  <!-- ファイル一覧の中だけは、Windows のエクスプローラーと同じ見た目にする。歯車の「全体」の色も効かせない -->
+  <!-- ファイル一覧の中だけは、Windows のエクスプローラーと同じ見た目にする。歯車の「全体・タブバー」の色も効かせない -->
   <FontFamily x:Key="ListFont">Yu Gothic UI, Segoe UI</FontFamily>
   <SolidColorBrush x:Key="ListInk" Color="#000000"/>
   <SolidColorBrush x:Key="ListInkSoft" Color="#6D6D6D"/>
@@ -99,9 +106,6 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <Style x:Key="HeaderButton" TargetType="Button" BasedOn="{StaticResource ToolButton}">
-    <Setter Property="Foreground" Value="{DynamicResource OnHeader}"/>
-  </Style>
   <Style x:Key="Glyph" TargetType="Path">
     <Setter Property="Width" Value="18"/>
     <Setter Property="Height" Value="18"/>
@@ -113,50 +117,6 @@
   </Style>
 
   <!-- 設定の色選び -->
-  <Style x:Key="Swatches" TargetType="ListBox">
-    <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Contained"/>
-    <Setter Property="ItemsPanel">
-      <Setter.Value>
-        <ItemsPanelTemplate>
-          <UniformGrid Rows="1"/>
-        </ItemsPanelTemplate>
-      </Setter.Value>
-    </Setter>
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="ListBox">
-          <ItemsPresenter/>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-    <Setter Property="ItemContainerStyle">
-      <Setter.Value>
-        <Style TargetType="ListBoxItem">
-          <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
-          <Setter Property="ToolTip" Value="{Binding Name}"/>
-          <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
-          <Setter Property="Template">
-            <Setter.Value>
-              <ControlTemplate TargetType="ListBoxItem">
-                <Grid Width="33" Height="33" Background="Transparent">
-                  <Ellipse x:Name="Ring" Stroke="Transparent" StrokeThickness="2.4"/>
-                  <Ellipse Width="24" Height="24" Fill="{Binding Sample}" Stroke="#26000000"/>
-                </Grid>
-                <ControlTemplate.Triggers>
-                  <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Tint}"/>
-                  </Trigger>
-                  <Trigger Property="IsSelected" Value="True">
-                    <Setter TargetName="Ring" Property="Stroke" Value="{StaticResource Cherry}"/>
-                  </Trigger>
-                </ControlTemplate.Triggers>
-              </ControlTemplate>
-            </Setter.Value>
-          </Setter>
-        </Style>
-      </Setter.Value>
-    </Setter>
-  </Style>
   <Style x:Key="PlaceButton" TargetType="RadioButton">
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="FontSize" Value="13"/>
@@ -245,7 +205,7 @@
   </Style>
 
   <Style x:Key="Crumb" TargetType="Button">
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BoxInk}"/>
     <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -255,7 +215,7 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Body" Property="Background" Value="{DynamicResource Tint}"/>
+              <Setter TargetName="Body" Property="Background" Value="{DynamicResource BoxHover}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -292,7 +252,7 @@
     </Setter>
   </Style>
   <Style x:Key="TabStrip" TargetType="ListBox">
-    <Setter Property="Foreground" Value="{DynamicResource OnHeader}"/>
+    <Setter Property="Foreground" Value="{DynamicResource OnSoda}"/>
     <Setter Property="Focusable" Value="False"/>
     <Setter Property="ItemContainerStyle" Value="{StaticResource TabItem}"/>
     <Setter Property="Template">
@@ -410,9 +370,11 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Body" Property="Background" Value="{StaticResource CherryPale}"/>
+              <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             </Trigger>
             <Trigger Property="IsHighlighted" Value="True">
-              <Setter TargetName="Body" Property="Background" Value="{DynamicResource Tint}"/>
+              <Setter TargetName="Body" Property="Background" Value="{DynamicResource BoxHover}"/>
+              <Setter Property="Foreground" Value="{DynamicResource BoxInk}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -420,7 +382,7 @@
     </Setter>
   </Style>
   <Style TargetType="ComboBox">
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BoxInk}"/>
     <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
     <Setter Property="MaxDropDownHeight" Value="420"/>
     <Setter Property="Template">
@@ -431,15 +393,15 @@
                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
               <ToggleButton.Template>
                 <ControlTemplate TargetType="ToggleButton">
-                  <Border x:Name="Body" CornerRadius="19" Background="{StaticResource Ice}"
-                          BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5">
-                    <Path Data="M0,0 L5,5 L10,0" Stroke="{StaticResource Cherry}" StrokeThickness="2.4"
+                  <Border x:Name="Body" CornerRadius="19" Background="{DynamicResource BoxBack}"
+                          BorderBrush="{DynamicResource BoxEdge}" BorderThickness="1.5">
+                    <Path Data="M0,0 L5,5 L10,0" Stroke="{DynamicResource BoxMark}" StrokeThickness="2.4"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,2,15,0"/>
                   </Border>
                   <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                      <Setter TargetName="Body" Property="BorderBrush" Value="{StaticResource Cherry}"/>
+                      <Setter TargetName="Body" Property="BorderBrush" Value="{DynamicResource BoxMark}"/>
                     </Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -449,8 +411,8 @@
                               Content="{TemplateBinding SelectionBoxItem}"/>
             <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" VerticalOffset="4"
                    IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False">
-              <Border CornerRadius="14" Padding="5" Background="{StaticResource Ice}"
-                      BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5"
+              <Border CornerRadius="14" Padding="5" Background="{DynamicResource BoxBack}"
+                      BorderBrush="{DynamicResource BoxEdge}" BorderThickness="1.5"
                       MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                   <ItemsPresenter/>
@@ -464,14 +426,14 @@
   </Style>
 
   <Style TargetType="CheckBox">
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BoxInk}"/>
     <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent">
-            <Border x:Name="Box" Width="17" Height="17" CornerRadius="5.5" Background="{StaticResource Ice}"
-                    BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.8">
+            <Border x:Name="Box" Width="17" Height="17" CornerRadius="5.5" Background="{DynamicResource BoxBack}"
+                    BorderBrush="{DynamicResource BoxEdge}" BorderThickness="1.8">
               <Path x:Name="Check" Visibility="Hidden" Data="M0,3.5 L3,6.5 L8.5,0" Stroke="{StaticResource Ice}" StrokeThickness="2.2"
                     StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
@@ -479,11 +441,11 @@
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Cherry}"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource BoxMark}"/>
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Box" Property="Background" Value="{StaticResource Cherry}"/>
-              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Cherry}"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource BoxMark}"/>
               <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
             </Trigger>
           </ControlTemplate.Triggers>
@@ -563,8 +525,9 @@
     </Setter>
   </Style>
 
-  <!-- 左側の行 -->
+  <!-- 左側の行。高さは標準エクスプローラーの左の欄と同じ -->
   <Style x:Key="SideItem" TargetType="ListBoxItem">
+    <Setter Property="Height" Value="24"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
     <Setter Property="ToolTip" Value="{Binding FullPath}"/>
@@ -572,7 +535,7 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ListBoxItem">
-          <Border x:Name="Body" CornerRadius="12" Padding="7,4" Margin="0,1" BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
+          <Border x:Name="Body" CornerRadius="12" Padding="7,0" BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
             <ContentPresenter/>
           </Border>
           <ControlTemplate.Triggers>
@@ -591,7 +554,7 @@
   </Style>
   <DataTemplate x:Key="SideRow">
     <DockPanel>
-      <local:ShellIcon Width="24" Height="24" Margin="0,0,8,0"/>
+      <local:ShellIcon Width="16" Height="16" Margin="0,0,8,0"/>
       <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
     </DockPanel>
   </DataTemplate>
@@ -602,6 +565,22 @@
     <Setter Property="ItemContainerStyle" Value="{StaticResource SideItem}"/>
     <Setter Property="ItemTemplate" Value="{StaticResource SideRow}"/>
     <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+  </Style>
+
+  <!-- 切り取った物の絵は薄く出す -->
+  <Style TargetType="local:ShellIcon">
+    <Style.Triggers>
+      <Trigger Property="local:FileListView.IsCut" Value="True">
+        <Setter Property="Opacity" Value="0.45"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style TargetType="local:Thumbnail">
+    <Style.Triggers>
+      <Trigger Property="local:FileListView.IsCut" Value="True">
+        <Setter Property="Opacity" Value="0.45"/>
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
   <!-- ファイル一覧 -->
@@ -691,9 +670,9 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <!-- 一覧表示。名前だけを何列にも並べる -->
+  <!-- 一覧表示。名前だけを上から下へ並べ、下まで来たら右の列へ続ける -->
   <ItemsPanelTemplate x:Key="Names">
-    <local:TilePanel TileWidth="230" TileHeight="22"/>
+    <local:TilePanel TileWidth="230" TileHeight="22" Sideways="True"/>
   </ItemsPanelTemplate>
   <DataTemplate x:Key="Name">
     <DockPanel ToolTip="{Binding FullPath, Mode=OneWay}">

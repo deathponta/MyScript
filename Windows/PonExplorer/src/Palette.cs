@@ -17,19 +17,7 @@ static class Palette
     static readonly string[] Fixed = ["TabHover", "PanelEdge"];
     static readonly Dictionary<string, Color> Originals = [];
 
-    public static readonly (string Name, double Hue, double Vividness)[] Presets =
-    [
-        ("クリームソーダ", DefaultHue, 1),
-        ("ラムネ", 200, 1.3),
-        ("ブルーハワイ", 222, 1.3),
-        ("ぶどう", 268, 1.2),
-        ("いちごミルク", 342, 1.4),
-        ("みかん", 26, 1.6),
-        ("レモン", 50, 1.6),
-        ("バニラ", 40, 0.35),
-    ];
-
-    public static void Apply(double hue, double vividness, Color? background = null, Color? header = null)
+    public static void Apply(double hue, double vividness, Color? background, Color? box)
     {
         var resources = Application.Current.Resources;
         if (Originals.Count == 0)
@@ -37,18 +25,32 @@ static class Palette
         var colors = Keys.ToDictionary(key => key, key => Shift(Originals[key], hue, vividness));
         foreach (var key in Fixed) colors[key] = Originals[key];
         if (background is { } exact) Fit(colors, exact);
-        (colors["OnHeader"], colors["HeaderMark"]) = (colors["OnSoda"], Now("Cherry"));
-        if (header is { } bar)
-        {
-            var text = Readable(colors["Ink"], bar);
-            (colors["SodaShade"], colors["OnHeader"]) = (bar, text);
-            (colors["TabHover"], colors["HeaderMark"]) = (Hover(bar, text), Mark(bar, text));
-        }
+        colors["HeaderMark"] = Mark(colors["SodaShade"], colors["OnSoda"]);
         (colors["PanelInk"], colors["PanelInkSoft"]) = (colors["Ink"], colors["InkSoft"]);
         (colors["PanelHover"], colors["PanelArrow"]) = (colors["SodaPale"], colors["SodaDeep"]);
         (colors["PanelThumb"], colors["PanelThumbHover"]) = (colors["Tint"], colors["SodaDeep"]);
+        PaintBox(colors, box ?? Colors.White);
         foreach (var (key, color) in colors) resources[key] = Frozen(new SolidColorBrush(color));
     }
+
+    static void PaintBox(Dictionary<string, Color> colors, Color back)
+    {
+        (colors["BoxBack"], colors["BoxInk"], colors["BoxInkSoft"]) = (back, colors["Ink"], colors["InkSoft"]);
+        (colors["BoxEdge"], colors["BoxArrow"]) = (colors["SodaDeep"], colors["SodaDeep"]);
+        (colors["BoxHover"], colors["BoxMark"]) = (colors["Tint"], Now("Cherry"));
+        if (back == Colors.White) return;
+
+        var ink = Readable(colors["Ink"], back);
+        colors["BoxInk"] = ink;
+        if (Contrast(colors["InkSoft"], back) < ReadableContrast) colors["BoxInkSoft"] = ink;
+        if (Contrast(colors["SodaDeep"], back) < 1.5) colors["BoxEdge"] = Fade(ink, 0x80);
+        colors["BoxArrow"] = colors["BoxInkSoft"];
+        colors["BoxHover"] = Hover(back, ink);
+        if (Contrast(Now("Cherry"), back) < 2.5) colors["BoxMark"] = ink; // 星は線が細いので、はっきり見える差が要る
+    }
+
+    // タイトルバーの文字
+    public static Color TitleInk(Color back) => Readable(Now("Ink"), back);
 
     // 1 つの欄の中だけに効く色を入れる。白なら何も置き換えず、一覧は Windows のエクスプローラーと同じ色のまま
     public static void PaintPanel(ResourceDictionary panel, Color? background)
@@ -139,14 +141,14 @@ static class Palette
         colors["SodaShade"] = shade;
         colors["OnSoda"] = text;
         if (Contrast(colors["SodaEdge"], background) < 1.5) colors["SodaEdge"] = text;
-        if (text == Colors.White) colors["TabHover"] = Color.FromArgb(0x33, 255, 255, 255);
+        colors["TabHover"] = Hover(shade, text);
         if (Contrast(background, Colors.White) < 1.15) colors["PanelEdge"] = colors["Tint"];
     }
 
-    // つまみで表すと一番近い所
-    public static (double Hue, double Vividness) Nearest(Color color, ColorPlace place)
+    // 枠線などを背景に揃えるための、色合いと鮮やかさ
+    public static (double Hue, double Vividness) Nearest(Color color)
     {
-        var original = Originals[place switch { ColorPlace.All => "Soda", ColorPlace.Header => "SodaShade", _ => "SodaPale" }];
+        var original = Originals["Soda"];
         var (hue, saturation) = HueAndSaturation(color);
         var (baseHue, baseSaturation) = HueAndSaturation(original);
         // 白や黒に近い色は、わずかな色の差でも彩度の計算値が跳ね上がる
@@ -168,21 +170,23 @@ static class Palette
         return Rgb(int.Parse(digits, NumberStyles.HexNumber));
     }
 
-    public static Brush Sample(Color color) => Frozen(new SolidColorBrush(color));
+    public static Brush HueBand { get; } = Frozen(new LinearGradientBrush(
+        new GradientStopCollection(Enumerable.Range(0, 7).Select(i => new GradientStop(FromHsv(i * 60, 1, 1), i / 6.0))), 0));
 
-    public static Brush HueBand(ColorPlace place) => Band(i => SampleColor(place, i * 360, 1.3));
-
-    public static Brush VividnessBand(ColorPlace place, double hue) => Band(i => SampleColor(place, hue, i * MaxVividness));
-
-    // 全体以外は、見本の色がそのままその場所の色になる。文字が並ぶ 2 つの欄は淡い色にする
-    public static Color SampleColor(ColorPlace place, double hue, double vividness) =>
-        Shift(Originals[place is ColorPlace.Sidebar or ColorPlace.Main ? "SodaPale" : "SodaShade"], hue, vividness);
-
-    static Brush Band(Func<double, Color> at)
+    public static (double Hue, double Saturation, double Brightness) ToHsv(Color c)
     {
-        const int steps = 18;
-        var stops = Enumerable.Range(0, steps + 1).Select(i => new GradientStop(at((double)i / steps), (double)i / steps));
-        return Frozen(new LinearGradientBrush(new GradientStopCollection(stops), 0));
+        var max = Math.Max(c.R, Math.Max(c.G, c.B)) / 255.0;
+        return (HueAndSaturation(c).Hue, max == 0 ? 0 : Range(c) / max, max);
+    }
+
+    public static Color FromHsv(double hue, double saturation, double brightness)
+    {
+        byte Channel(double n)
+        {
+            var k = (n + hue / 60) % 6;
+            return (byte)Math.Round(255 * brightness * (1 - saturation * Math.Clamp(Math.Min(k, 4 - k), 0, 1)));
+        }
+        return Color.FromRgb(Channel(5), Channel(3), Channel(1));
     }
 
     static T Frozen<T>(T brush) where T : Brush

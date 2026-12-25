@@ -26,7 +26,7 @@ public partial class MainWindow
     IReadOnlyList<Entry> Rows => hits?.Rows ?? entries;
 
     (IReadOnlyCollection<string> Select, double? Offset) KeptPlace() =>
-        restoring ?? (Selected.Select(e => e.FullPath).ToList(), ListScroll?.VerticalOffset ?? 0);
+        restoring ?? (Selected.Select(e => e.FullPath).ToList(), FileList.Offset);
 
     // 入力欄をタブの検索語に合わせる
     void ShowSearch()
@@ -60,7 +60,7 @@ public partial class MainWindow
         else
         {
             view?.Refresh();
-            ListScroll?.ScrollToTop();
+            FileList.ScrollTo(0);
             ShowEmpty();
             ShowStatus();
         }

@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace PonExplorer;
 
@@ -132,7 +133,7 @@ public partial class MainWindow
         _ => null,
     };
 
-    // 中ボタン: タブなら閉じ、フォルダなら裏で開く
+    // 中ボタン: タブなら閉じ、フォルダなら新しいタブで開いて切り替える
     bool MiddleClick(object source)
     {
         var folder = "";
@@ -146,7 +147,7 @@ public partial class MainWindow
             case Crumb crumb: folder = crumb.FullPath; break;
         }
         if (folder.Length == 0) return false;
-        OpenTab(folder, false);
+        OpenTab(folder, true);
         return true;
     }
 
@@ -166,22 +167,70 @@ public partial class MainWindow
         foreach (var other in tabs.Where(t => t != keep).ToList()) CloseTab(other);
     }
 
-    // ---- フォルダを落として開く ----
+    // ---- フォルダは落とすと新しいタブで開き、ファイルはそのタブのフォルダへ入る ----
+
+    readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    Tab? hoverTab;
+    bool hoverLeft;
 
     void TabBar_DragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
+        var row = RowOf<ListBoxItem>(e.OriginalSource);
+        var over = row?.DataContext as Tab;
+        if (IntoTab(e))
+        {
+            ShowDockLine(null);
+            OverFolder(e, over?.Folder, row, TabBar);
+            HoverTab(e.Effects != DragDropEffects.None || e.Data.GetDataPresent(DataFormats.FileDrop) ? over : null);
+            return;
+        }
+        EndDrop();
+        HoverTab(e.Data.GetDataPresent(DataFormats.FileDrop) ? over : null);
         e.Effects = DropEffect(e);
         ShowDockLine(e.Effects == DragDropEffects.None || tabs.Count == 0 ? null : TabSlot(e.GetPosition(TabStrip).X));
     }
 
-    void TabBar_DragLeave(object sender, DragEventArgs e) => ShowDockLine(null);
+    // ドラッグしたまま載せているタブへ切り替える。中の文字と絵をまたぐたびに DragLeave が来るので、そこでは計り直さない
+    void HoverTab(Tab? over)
+    {
+        hoverLeft = false;
+        if (over == tab) over = null;
+        if (over == hoverTab) return;
+        hoverTab = over;
+        hoverTimer.Stop();
+        if (over is not null) hoverTimer.Start();
+    }
+
+    void HoverTimer_Tick(object? sender, EventArgs e)
+    {
+        var over = hoverLeft ? null : hoverTab;
+        HoverTab(null);
+        if (over is not null && tabs.Contains(over)) TabStrip.SelectedItem = over;
+    }
+
+    // ファイルだけならタブのフォルダへ入れる。フォルダとブックマークは新しいタブで開く
+    bool IntoTab(DragEventArgs e) =>
+        e.Data.GetDataPresent(DataFormats.FileDrop) ? folderDrop.OnlyFiles(e) : !e.Data.GetDataPresent(BookmarkFormat);
+
+    void TabBar_DragLeave(object sender, DragEventArgs e)
+    {
+        hoverLeft = true;
+        ShowDockLine(null);
+        EndDrop();
+    }
 
     void TabBar_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
         ShowDockLine(null);
+        HoverTab(null);
         if (tabs.Count == 0) return;
+        if (IntoTab(e))
+        {
+            DropInto(e, (RowOf<ListBoxItem>(e.OriginalSource)?.DataContext as Tab)?.Folder);
+            return;
+        }
         var index = TabSlot(e.GetPosition(TabStrip).X);
         string[] paths = e.Data.GetData(BookmarkFormat) is string bookmark ? [bookmark] : e.Data.GetData(DataFormats.FileDrop) as string[] ?? [];
         // 渡す側を待たせたまま画面を作り替えない

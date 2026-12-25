@@ -1,4 +1,3 @@
-using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -6,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -56,6 +56,8 @@ public partial class MainWindow : Window
         reloadTimer = new QuietTimer(AutoReload);
         searchTimer = new QuietTimer(AutoSearch);
         touchedTimer.Tick += TouchedTimer_Tick;
+        hoverTimer.Tick += HoverTimer_Tick;
+        renameTimer.Tick += RenameTimer_Tick;
         ListColumns.Columns.Remove(LocationColumn); // 検索結果の時だけ入れる
         EmptyIcon.Source = Icons.Folder;
         TabStrip.ItemsSource = tabs;
@@ -221,8 +223,6 @@ public partial class MainWindow : Window
 
     IEnumerable<Entry> Selected => FileList.SelectedItems.Cast<Entry>();
 
-    ScrollViewer? ListScroll => FileList.Scroll;
-
     // offset が null なら、選んだ行が見える所まで送る
     void ShowEntries(List<Entry> next, IReadOnlyCollection<string> select, double? offset)
     {
@@ -274,7 +274,7 @@ public partial class MainWindow : Window
         if (offset is { } row)
         {
             FileList.UpdateLayout();
-            ListScroll?.ScrollToVerticalOffset(row);
+            FileList.ScrollTo(row);
             FileList.UpdateLayout(); // ここで確定させないと、直後の読み直しが 0 行目と見なす
         }
         else if (selected.Count > 0) FileList.ScrollIntoView(selected[0]);
@@ -386,7 +386,7 @@ public partial class MainWindow : Window
         if (next == mode) return;
         var keep = FileList.SelectedItem ?? FileList.TopItem;
         ShowView(next);
-        foreach (var other in tabs) other.Offset = 0; // 行数と画素数で単位が違うので持ち越せない
+        foreach (var other in tabs) other.Offset = 0; // 行数、縦の画素数、横の画素数と、意味が違うので持ち越せない
         FileList.UpdateLayout();
         if (keep is not null) FileList.ScrollIntoView(keep);
         if (mode == ViewMode.Thumbnails) await Reload(); // 他の表示の間に中身の変わったファイルを、古い絵のまま出さない
@@ -481,9 +481,52 @@ public partial class MainWindow : Window
     void CopySelected()
     {
         if (FileList.SelectedItems.Count == 0) return;
-        var paths = new StringCollection();
-        paths.AddRange(Selected.Select(e => e.FullPath).ToArray());
-        UseClipboard(() => Clipboard.SetFileDropList(paths));
+        var data = CopiedFiles(Selected);
+        UseClipboard(() => Clipboard.SetDataObject(data, true));
+    }
+
+    void CutSelected()
+    {
+        if (FileList.SelectedItems.Count == 0) return;
+        var data = CopiedFiles(Selected);
+        CutFiles.Tag(data);
+        UseClipboard(() =>
+        {
+            Clipboard.SetDataObject(data, true);
+            MarkCut(Selected);
+        });
+    }
+
+    // 他の窓は、クリップボードが変わった知らせで薄くする
+    void MarkCut(IEnumerable<Entry> items)
+    {
+        CutFiles.Mark(items.Select(e => e.FullPath));
+        FileList.ShowCut();
+    }
+
+    // エクスプローラーに貼ればファイル、文字の欄に貼れば絶対パスになる
+    static DataObject CopiedFiles(IEnumerable<Entry> items)
+    {
+        var paths = items.Select(e => e.FullPath).ToArray();
+        var data = new DataObject(DataFormats.FileDrop, paths);
+        data.SetText(string.Join(Environment.NewLine, paths));
+        return data;
+    }
+
+    async Task DeleteSelected()
+    {
+        var paths = Selected.Select(e => e.FullPath).ToList();
+        if (paths.Count == 0) return;
+        try
+        {
+            ShellMenu.Recycle(Handle, paths);
+            UndoLog.Note(UndoLog.Deleted);
+        }
+        catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            ShowMessage($"削除できない: {e.Message}");
+        }
+        await Reload();
     }
 
     void CopyPaths(IEnumerable<Entry> items) => CopyText(string.Join(Environment.NewLine, items.Select(e => e.FullPath)));
@@ -492,22 +535,21 @@ public partial class MainWindow : Window
     {
         if (e.ChangedButton != MouseButton.Left || RowOf<ListViewItem>(e.OriginalSource) is not { DataContext: Entry entry }) return;
         // 1 回目と 2 回目の間に一覧が入れ替わったら、別の物を開いてしまう
-        if (firstClicked == entry.FullPath) await Open(entry);
+        if (firstClicked == entry.FullPath) await OpenClicked(entry, Keyboard.Modifiers);
+    }
+
+    async Task OpenClicked(Entry entry, ModifierKeys modifiers)
+    {
+        if (modifiers != ModifierKeys.Alt) await Open(entry);
+        else if (!ShellMenu.ShowProperties(Handle, entry.FullPath)) ShowMessage($"プロパティを開けない: {entry.Name}");
     }
 
     async void FileList_KeyDown(object sender, KeyEventArgs e)
     {
-        var control = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
             await OpenSelected();
-        }
-        else if (e.Key == Key.C && control)
-        {
-            e.Handled = true;
-            if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) CopySelected();
-            else if (FileList.SelectedItems.Count > 0) CopyPaths(Selected);
         }
         else if (e.Key == Key.Back)
         {
@@ -520,15 +562,40 @@ public partial class MainWindow : Window
 
     string? firstClicked;
 
+    bool banding; // 今の押し方でドラッグすると、ファイルを運ばずに囲んで選ぶ
+    ModifierKeys bandKeys;
+    Point bandFrom;
+    HashSet<string> bandBefore = [];
+
+    // 行の無い所と、まだ選んでいない行の、名前と絵以外の所から囲める
+    void ReadyBand(ListViewItem? row, MouseButtonEventArgs e)
+    {
+        banding = false;
+        if (e.ClickCount > 1 || Inside<ScrollBar>(e.OriginalSource) || Inside<GridViewColumnHeader>(e.OriginalSource)) return;
+        if (row is { DataContext: Entry entry } && (row.IsSelected || e.OriginalSource is ShellIcon or Thumbnail
+            || OnName(e.OriginalSource, entry, e.GetPosition((IInputElement)e.OriginalSource).X))) return;
+        banding = true;
+        bandKeys = Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift);
+        bandFrom = e.GetPosition(FileList);
+        bandBefore = Selected.Select(x => x.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (row is not null) return;
+        FileList.Focus();
+        if (bandKeys == ModifierKeys.None) FileList.UnselectAll();
+    }
+
     void FileList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         var row = RowOf<ListViewItem>(e.OriginalSource);
+        ReadyBand(row, e);
         pressedAt = e.GetPosition(this);
         pressedEntry = row?.DataContext as Entry;
         if (e.ClickCount == 1) firstClicked = pressedEntry?.FullPath;
         // 複数選択した行をつかんだ時に、選択が 1 個へ減るのを離すまで待つ
         collapseOnRelease = row is { IsSelected: true } && FileList.SelectedItems.Count > 1
             && Keyboard.Modifiers == ModifierKeys.None && e.ClickCount == 1;
+        nameClicked = row is { IsSelected: true } && FileList.SelectedItems.Count == 1 && Keyboard.Modifiers == ModifierKeys.None && e.ClickCount == 1
+            && Environment.TickCount64 - activatedAt > 300 // 裏の窓を前に出しただけのクリックでは始めない
+            && OnName(e.OriginalSource, pressedEntry!, e.GetPosition((IInputElement)e.OriginalSource).X);
         if (!collapseOnRelease) return;
         row!.Focus();
         e.Handled = true;
@@ -536,16 +603,107 @@ public partial class MainWindow : Window
 
     void FileList_PreviewMouseMove(object sender, MouseEventArgs e)
     {
+        if (banding && e.LeftButton == MouseButtonState.Pressed)
+        {
+            if (!Dragged(e)) return;
+            (banding, pressedEntry) = (false, null);
+            Band.Begin(FileList, bandFrom, bandBefore, bandKeys);
+            Band.MoveTo(e.GetPosition(FileList));
+            e.Handled = true;
+            return;
+        }
         if (e.LeftButton != MouseButtonState.Pressed || pressedEntry is null || !Dragged(e) || !Selected.Contains(pressedEntry)) return;
         pressedEntry = null;
         collapseOnRelease = false;
         var data = new DataObject(DataFormats.FileDrop, Selected.Select(x => x.FullPath).ToArray());
-        DragDrop.DoDragDrop(FileList, data, DragDropEffects.Copy | DragDropEffects.Link);
+        DragDrop.DoDragDrop(FileList, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        EndDrop();
+    }
+
+    // ---- 一覧、ブックマーク、ドライブ、アドレスバーのフォルダへ落とす。タブは MainWindow.Tabs.cs ----
+
+    readonly FolderDrop folderDrop = new();
+
+    void Main_DragOver(object sender, DragEventArgs e)
+    {
+        var (folder, row) = DropFolder(e);
+        OverFolder(e, folder, (FrameworkElement?)row ?? MainPanel, MainPanel);
+    }
+
+    void Main_Drop(object sender, DragEventArgs e) => DropInto(e, DropFolder(e).Folder);
+
+    // フォルダの行の上ならその中、他は今のフォルダ
+    (string Folder, ListViewItem? Row) DropFolder(DragEventArgs e) =>
+        RowOf<ListViewItem>(e.OriginalSource) is { DataContext: Entry { IsFolder: true } entry } row ? (entry.FullPath, row) : (current, null);
+
+    void Drives_DragOver(object sender, DragEventArgs e)
+    {
+        var row = RowOf<ListBoxItem>(e.OriginalSource);
+        OverFolder(e, (row?.DataContext as Place)?.FullPath, row, SidebarPanel);
+    }
+
+    void Drives_Drop(object sender, DragEventArgs e) => DropInto(e, (RowOf<ListBoxItem>(e.OriginalSource)?.DataContext as Place)?.FullPath);
+
+    void Address_DragOver(object sender, DragEventArgs e)
+    {
+        ScrollCrumbs(e.GetPosition(CrumbScroll).X);
+        var item = CrumbItem(e);
+        var name = item is not null && VisualTreeHelper.GetChild(item, 0) is Panel panel ? panel.Children[0] as FrameworkElement : null;
+        OverFolder(e, (item?.DataContext as Crumb)?.FullPath, name, CrumbScroll);
+    }
+
+    void Address_Drop(object sender, DragEventArgs e) => DropInto(e, (CrumbItem(e)?.DataContext as Crumb)?.FullPath);
+
+    static ContentPresenter? CrumbItem(DragEventArgs e) => RowOf<ContentPresenter>(e.OriginalSource);
+
+    // 長いパスでは上のフォルダが左へ隠れている。端へ寄せている間は出てくる
+    void ScrollCrumbs(double x)
+    {
+        const double edge = 24;
+        if (x < edge) CrumbScroll.ScrollToHorizontalOffset(CrumbScroll.HorizontalOffset - 8);
+        else if (x > CrumbScroll.ActualWidth - edge) CrumbScroll.ScrollToHorizontalOffset(CrumbScroll.HorizontalOffset + 8);
+    }
+
+    void Folder_DragLeave(object sender, DragEventArgs e) => EndDrop();
+
+    // mark を枠で囲む。スクロールで隠れた分は within の外へはみ出させない
+    void OverFolder(DragEventArgs e, string? folder, FrameworkElement? mark, FrameworkElement within)
+    {
+        e.Handled = true;
+        e.Effects = folderDrop.Over(e, folder, Pointer());
+        if (e.Effects == DragDropEffects.None || mark is null)
+        {
+            DropFrame.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var area = mark.TransformToVisual(DropLayer).TransformBounds(new Rect(mark.RenderSize));
+        area.Intersect(within.TransformToVisual(DropLayer).TransformBounds(new Rect(within.RenderSize)));
+        if (area.IsEmpty) return;
+        DropFrame.Margin = new Thickness(area.X, area.Y, 0, 0);
+        (DropFrame.Width, DropFrame.Height) = (area.Width, area.Height);
+        DropFrame.RadiusX = DropFrame.RadiusY = mark == MainPanel ? 18 : 4;
+        DropFrame.Visibility = Visibility.Visible;
+    }
+
+    void DropInto(DragEventArgs e, string? folder)
+    {
+        e.Handled = true;
+        DropFrame.Visibility = Visibility.Collapsed;
+        Activate(); // 上書きの確認が、渡す側の窓の後ろに隠れないようにする
+        e.Effects = folderDrop.Drop(e, folder, Pointer());
+    }
+
+    void EndDrop()
+    {
+        folderDrop.Leave();
+        DropFrame.Visibility = Visibility.Collapsed;
     }
 
     void FileList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (collapseOnRelease && pressedEntry is not null) FileList.SelectedItem = pressedEntry;
+        if (nameClicked && pressedEntry is not null) RenameSoon(pressedEntry);
+        nameClicked = banding = false;
         collapseOnRelease = false;
         pressedEntry = null;
     }
@@ -682,7 +840,8 @@ public partial class MainWindow : Window
         BookmarkList.SelectedItem = BookmarkList.Items.Cast<Place>().FirstOrDefault(p => SamePath(p.FullPath, current));
         DriveList.SelectedItem = DriveList.Items.Cast<Place>().FirstOrDefault(p => SamePath(p.FullPath, current));
         var marked = BookmarkList.SelectedItem is not null;
-        StarButton.Background = marked ? (Brush)FindResource("Cherry") : Brushes.Transparent;
+        if (marked) StarButton.SetResourceReference(BackgroundProperty, "BoxMark");
+        else StarButton.Background = Brushes.Transparent;
         StarButton.ToolTip = marked ? "このフォルダをブックマークから外す" : "このフォルダをブックマークに追加";
     }
 
@@ -753,11 +912,17 @@ public partial class MainWindow : Window
 
     void Bookmarks_DragOver(object sender, DragEventArgs e)
     {
+        var y = e.GetPosition(BookmarkList).Y;
+        ScrollBookmarks(y);
+        // フォルダなら並びに加え、ファイルだけならそのブックマークの中へ入れる
+        if (folderDrop.OnlyFiles(e))
+        {
+            Drives_DragOver(sender, e);
+            return;
+        }
         e.Handled = true;
         e.Effects = DropEffect(e);
         if (e.Effects == DragDropEffects.None) return;
-        var y = e.GetPosition(BookmarkList).Y;
-        ScrollBookmarks(y);
         var line = BookmarkSlot(y).Line - BookmarkDropLine.Height / 2;
         BookmarkDropLine.Margin = new Thickness(4, Math.Clamp(line, 0, Math.Max(0, BookmarkList.ActualHeight - BookmarkDropLine.Height)), 4, 0);
         BookmarkDropLine.Visibility = Visibility.Visible;
@@ -770,7 +935,11 @@ public partial class MainWindow : Window
         : e.AllowedEffects.HasFlag(DragDropEffects.Link) ? DragDropEffects.Link
         : e.AllowedEffects & DragDropEffects.Copy;
 
-    void Bookmarks_DragLeave(object sender, DragEventArgs e) => BookmarkDropLine.Visibility = Visibility.Collapsed;
+    void Bookmarks_DragLeave(object sender, DragEventArgs e)
+    {
+        BookmarkDropLine.Visibility = Visibility.Collapsed;
+        EndDrop();
+    }
 
     // 落とした時に入る位置と、その目印を引く高さ。行と行の隙間でも決まるよう、行の当たり判定は使わない
     (int Index, double Line) BookmarkSlot(double y)
@@ -803,6 +972,11 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         BookmarkDropLine.Visibility = Visibility.Collapsed;
+        if (folderDrop.OnlyFiles(e))
+        {
+            Drives_Drop(sender, e);
+            return;
+        }
         var index = BookmarkSlot(e.GetPosition(BookmarkList).Y).Index;
         if (e.Data.GetData(BookmarkFormat) is string moved) MoveBookmark(moved, index);
         else if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) AddBookmarks(paths.Where(Directory.Exists).ToList(), index);
@@ -864,6 +1038,13 @@ public partial class MainWindow : Window
     async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        renameTimer.Stop();
+        if (Band.IsActive)
+        {
+            e.Handled = true;
+            if (key == Key.Escape) Band.Cancel();
+            return;
+        }
         if (TabAction(Keyboard.Modifiers, key) is { } tabAction)
         {
             e.Handled = true;
@@ -874,6 +1055,13 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             TabStrip.ReleaseMouseCapture(); // ドラッグの取り消し
+            return;
+        }
+        // 一覧が読み直されるとフォーカスが行から外れることがあるので、一覧ではなく窓で受ける
+        if (!IsTyping && FileAction(Keyboard.Modifiers, key) is { } fileAction)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) await fileAction();
             return;
         }
         Func<Task>? action = (Keyboard.Modifiers, key) switch
@@ -900,8 +1088,34 @@ public partial class MainWindow : Window
         await action();
     }
 
+    // 文字の欄、左の欄、開いているパネルを操作している間は、一覧のファイルに手を出さない
+    bool IsTyping => Keyboard.FocusedElement is TextBoxBase || SidebarPanel.IsKeyboardFocusWithin
+        || SettingsPopup.IsOpen || RenamePopup.IsOpen || FilterBox.IsDropDownOpen;
+
+    Func<Task>? FileAction(ModifierKeys modifiers, Key key) => (modifiers, key) switch
+    {
+        (ModifierKeys.Control, Key.C) => () => Done(CopySelected),
+        (ModifierKeys.Control | ModifierKeys.Shift, Key.C) => () => Done(() =>
+        {
+            if (FileList.SelectedItems.Count > 0) CopyPaths(Selected);
+        }),
+        (ModifierKeys.Control, Key.X) => () => Done(CutSelected),
+        (ModifierKeys.Control, Key.Z) => Undo,
+        (ModifierKeys.Control, Key.V) => () => Done(Paste),
+        (ModifierKeys.Control, Key.D) => DeleteSelected,
+        (ModifierKeys.None, Key.F2) => () => Done(RenameSelected),
+        _ => null,
+    };
+
+    static Task Done(Action action)
+    {
+        action();
+        return Task.CompletedTask;
+    }
+
     async void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        renameTimer.Stop();
         if (e.ChangedButton == MouseButton.Middle) e.Handled = MiddleClick(e.OriginalSource);
         if (e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2)) return;
         e.Handled = true;
@@ -911,6 +1125,7 @@ public partial class MainWindow : Window
     // 別の窓で変えたブックマークと色を取り込む
     void Window_Activated(object? sender, EventArgs e)
     {
+        activatedAt = Environment.TickCount64;
         try
         {
             if (SettingsStore.Stamp == settingsSeen) return;
@@ -928,6 +1143,7 @@ public partial class MainWindow : Window
     void Window_Closing(object? sender, CancelEventArgs e)
     {
         watcher?.Dispose();
+        renameTimer.Stop();
         loading.Cancel();
         searching.Cancel();
         foreach (var open in tabs) open.DropIndex();

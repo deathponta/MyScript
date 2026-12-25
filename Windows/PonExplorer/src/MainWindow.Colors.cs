@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -5,115 +6,82 @@ using System.Windows.Media;
 
 namespace PonExplorer;
 
-public enum ColorPlace { All, Header, Sidebar, Main }
-
-public sealed record ColorChoice(string Name, double Hue, double Vividness, Color Color, Brush Sample);
+public enum ColorPlace { All, Panel, Box }
 
 public partial class MainWindow
 {
     double hue = Palette.DefaultHue;
     double vividness = 1;
-    Color? exactColor; // カラーコードで決めた色。見本かつまみを使うと外れる
-    Color? headerColor, sidebarColor, mainColor; // 場所ごとに決めた色。無ければタブバーは全体に合わせ、残り 2 つは白
+    Color? exactColor; // 全体の色。無ければ hue と vividness から作る。旧版の設定にはこの 2 つしか無いことがある
+    Color? panelColor, boxColor; // ブックマークとメインの背景、入力欄の背景。無ければ白
     ColorPlace colorPlace; // パネルで今選んでいる場所
-    double placeHue, placeVividness; // その場所の、つまみの位置
-    ColorPlace? presetsFor;
     bool colorChanged;
     bool showingColor;
-
-    Color? OwnColor
-    {
-        get => colorPlace switch
-        {
-            ColorPlace.Header => headerColor,
-            ColorPlace.Sidebar => sidebarColor,
-            ColorPlace.Main => mainColor,
-            _ => exactColor,
-        };
-        set
-        {
-            if (colorPlace == ColorPlace.Header) headerColor = value;
-            else if (colorPlace == ColorPlace.Sidebar) sidebarColor = value;
-            else if (colorPlace == ColorPlace.Main) mainColor = value;
-            else exactColor = value;
-        }
-    }
 
     Color CurrentColor => colorPlace switch
     {
         ColorPlace.All => Palette.Now("Soda"),
-        ColorPlace.Header => Palette.Now("SodaShade"),
-        _ => OwnColor ?? Colors.White,
+        ColorPlace.Panel => panelColor ?? Colors.White,
+        _ => boxColor ?? Colors.White,
     };
+
+    bool IsStandardColor => colorPlace switch
+    {
+        ColorPlace.All => exactColor is null && hue == Palette.DefaultHue && vividness == 1,
+        ColorPlace.Panel => panelColor is null,
+        _ => boxColor is null,
+    };
+
+    Color CubeColor => Palette.FromHsv(HueSlider.Value, ColorCube.Saturation, ColorCube.Brightness);
 
     void TakeColors(Settings saved)
     {
-        var next = (saved.Hue, saved.Vividness, Palette.Parse(saved.Color),
-            Palette.Parse(saved.HeaderColor), Palette.Parse(saved.SidebarColor), Palette.Parse(saved.MainColor));
-        if (presetsFor is not null && next == (hue, vividness, exactColor, headerColor, sidebarColor, mainColor)) return;
-        (_, _, _, headerColor, sidebarColor, mainColor) = next;
-        ShowColor(next.Item1, next.Item2, next.Item3);
+        hue = Math.Clamp(saved.Hue, 0, 360);
+        vividness = Math.Clamp(saved.Vividness, 0, Palette.MaxVividness);
+        exactColor = Palette.Parse(saved.Color);
+        panelColor = Palette.Parse(saved.PanelColor);
+        boxColor = Palette.Parse(saved.BoxColor);
+        ShowColors();
     }
 
-    void ShowColor(double nextHue, double nextVividness, Color? exact = null)
+    void ShowColors()
     {
-        exactColor = exact;
-        hue = Math.Clamp(nextHue, 0, 360);
-        vividness = Math.Clamp(nextVividness, 0, Palette.MaxVividness);
-        PaintColors();
-        FindSliders();
+        Palette.Apply(hue, vividness, exactColor, boxColor);
+        Palette.PaintPanel(SidebarPanel.Resources, panelColor);
+        Palette.PaintPanel(MainPanel.Resources, panelColor);
+        PaintTitle();
         ShowPicker();
     }
 
-    void PaintColors()
+    // タイトルバーは Windows が描く。Windows 10 は色の指定に対応せず、標準の色のまま
+    void PaintTitle()
     {
-        Palette.Apply(hue, vividness, exactColor, headerColor);
-        Palette.PaintPanel(SidebarPanel.Resources, sidebarColor);
-        Palette.PaintPanel(MainPanel.Resources, mainColor);
-    }
+        if (Handle == IntPtr.Zero) return;
+        const int darkMode = 20, captionColor = 35, textColor = 36, standard = -1;
+        static int Ref(Color c) => c.R | c.G << 8 | c.B << 16;
+        var ink = boxColor is { } back ? Palette.TitleInk(back) : Colors.Black;
+        Set(darkMode, ink == Colors.White ? 1 : 0); // 最小化や閉じるの記号も白くする
+        Set(captionColor, boxColor is { } color ? Ref(color) : standard);
+        Set(textColor, boxColor is null ? standard : Ref(ink));
 
-    // まだ色を決めていない場所は、全体のつまみと同じ所から始める
-    void FindSliders() => (placeHue, placeVividness) =
-        colorPlace != ColorPlace.All && OwnColor is { } own ? Palette.Nearest(own, colorPlace) : (hue, vividness);
+        void Set(int attribute, int value) => _ = DwmSetWindowAttribute(Handle, attribute, ref value, sizeof(int));
+    }
 
     void ShowPicker()
     {
         showingColor = true;
-        if (presetsFor != colorPlace)
+        // 白や黒には色相が無い。つまみが勝手に動かないよう、同じ色を指している間は触らない
+        if (CubeColor != CurrentColor)
         {
-            presetsFor = colorPlace;
-            PresetList.ItemsSource = Palette.Presets.Select(p =>
-            {
-                var color = Palette.SampleColor(colorPlace, p.Hue, p.Vividness);
-                return new ColorChoice(p.Name, p.Hue, p.Vividness, color, Palette.Sample(color));
-            }).ToList();
+            var (nextHue, saturation, brightness) = Palette.ToHsv(CurrentColor);
+            if (saturation > 0) HueSlider.Value = nextHue;
+            ColorCube.Show(saturation, brightness);
         }
-        PresetList.SelectedItem = PresetList.Items.Cast<ColorChoice>().FirstOrDefault(c =>
-            colorPlace == ColorPlace.All ? exactColor is null && c.Hue == hue && c.Vividness == vividness : c.Color == OwnColor);
-        HueSlider.Background = Palette.HueBand(colorPlace);
-        VividnessSlider.Background = Palette.VividnessBand(colorPlace, placeHue);
-        HueSlider.Value = placeHue;
-        VividnessSlider.Value = placeVividness;
-        ResetPlace.Visibility = colorPlace == ColorPlace.All ? Visibility.Collapsed : Visibility.Visible;
-        ResetPlace.IsEnabled = OwnColor is not null;
+        ColorCube.Hue = HueSlider.Value;
+        ResetPlace.IsEnabled = !IsStandardColor;
         // 打っている途中の文字は書き換えない
         if (Palette.Parse(ColorBox.Text) != CurrentColor) ShowColorCode();
         showingColor = false;
-    }
-
-    void PickColor(double nextHue, double nextVividness)
-    {
-        if (showingColor) return;
-        colorChanged = true;
-        if (colorPlace == ColorPlace.All)
-        {
-            ShowColor(nextHue, nextVividness);
-            return;
-        }
-        (placeHue, placeVividness) = (nextHue, nextVividness);
-        OwnColor = Palette.SampleColor(colorPlace, nextHue, nextVividness);
-        PaintColors();
-        ShowPicker();
     }
 
     void ShowColorCode()
@@ -122,39 +90,45 @@ public partial class MainWindow
         ColorHint.Visibility = Visibility.Collapsed;
     }
 
-    void PickExact(Color color)
+    void PickColor(Color color)
     {
         if (color == CurrentColor) return;
         colorChanged = true;
-        if (colorPlace == ColorPlace.All)
+        if (colorPlace == ColorPlace.Panel) panelColor = color;
+        else if (colorPlace == ColorPlace.Box) boxColor = color;
+        else
         {
-            var (nearHue, nearVividness) = Palette.Nearest(color, colorPlace);
-            ShowColor(nearHue, nearVividness, color);
-            return;
+            exactColor = color;
+            (hue, vividness) = Palette.Nearest(color);
         }
-        OwnColor = color;
-        PaintColors();
-        FindSliders();
-        ShowPicker();
+        ShowColors();
+    }
+
+    void ColorCube_Picked(object? sender, EventArgs e) => PickColor(CubeColor);
+
+    void HueSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsInitialized || showingColor) return;
+        ColorCube.Hue = HueSlider.Value;
+        PickColor(CubeColor);
     }
 
     void Place_Checked(object sender, RoutedEventArgs e)
     {
         if (!IsInitialized) return;
         colorPlace = (ColorPlace)((FrameworkElement)sender).Tag;
-        FindSliders();
         ShowPicker();
         ColorHint.Visibility = Visibility.Collapsed;
     }
 
     void ResetPlace_Click(object sender, RoutedEventArgs e)
     {
-        OwnColor = null;
+        if (colorPlace == ColorPlace.Panel) panelColor = null;
+        else if (colorPlace == ColorPlace.Box) boxColor = null;
+        else (hue, vividness, exactColor) = (Palette.DefaultHue, 1, null);
         colorChanged = true;
-        PaintColors();
-        FindSliders();
-        ShowPicker();
-        PresetList.Focus(); // 押せなくなったボタンに残すと、キー操作の行き先が無くなる
+        ShowColors();
+        ColorCube.Focus(); // 押せなくなったボタンに残すと、キー操作の行き先が無くなる
     }
 
     // 6 桁そろった時点で映す。3 桁は 6 桁の途中かもしれないので、Enter か欄を離れるまで待つ
@@ -162,7 +136,7 @@ public partial class MainWindow
     {
         if (showingColor || !IsInitialized) return;
         ColorHint.Visibility = Visibility.Collapsed;
-        if (ColorBox.Text.Trim().Length >= 6 && Palette.Parse(ColorBox.Text) is { } color) PickExact(color);
+        if (ColorBox.Text.Trim().Length >= 6 && Palette.Parse(ColorBox.Text) is { } color) PickColor(color);
     }
 
     void ColorBox_KeyDown(object sender, KeyEventArgs e)
@@ -183,11 +157,11 @@ public partial class MainWindow
     // 読めない文字は捨てて、今の色に戻す
     void CommitColorCode()
     {
-        if (Palette.Parse(ColorBox.Text) is { } color) PickExact(color);
+        if (Palette.Parse(ColorBox.Text) is { } color) PickColor(color);
         ShowColorCode();
     }
 
-    // つまみを動かしている間は書かず、パネルを閉じた時に 1 回だけ保存する
+    // 色を動かしている間は書かず、パネルを閉じた時に 1 回だけ保存する
     void SaveColor()
     {
         if (!colorChanged) return;
@@ -196,18 +170,8 @@ public partial class MainWindow
         UpdateSettings(s =>
         {
             (s.Hue, s.Vividness, s.Color) = (hue, vividness, Code(exactColor));
-            (s.HeaderColor, s.SidebarColor, s.MainColor) = (Code(headerColor), Code(sidebarColor), Code(mainColor));
+            (s.PanelColor, s.BoxColor) = (Code(panelColor), Code(boxColor));
         });
-    }
-
-    void PresetList_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (PresetList.SelectedItem is ColorChoice choice) PickColor(choice.Hue, choice.Vividness);
-    }
-
-    void ColorSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (IsInitialized) PickColor(HueSlider.Value, VividnessSlider.Value);
     }
 
     void SettingsButton_Click(object sender, RoutedEventArgs e) => SettingsPopup.IsOpen = true;
@@ -216,7 +180,7 @@ public partial class MainWindow
     void SettingsPopup_Opened(object? sender, EventArgs e)
     {
         SettingsButton.IsHitTestVisible = false;
-        PresetList.Focus();
+        ColorCube.Focus();
     }
 
     void SettingsPopup_Closed(object? sender, EventArgs e)
@@ -233,4 +197,7 @@ public partial class MainWindow
         SettingsPopup.IsOpen = false;
         SettingsButton.Focus();
     }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 }

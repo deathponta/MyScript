@@ -12,12 +12,13 @@
   <Window.Resources>
     <local:RelativeFolder x:Key="RelativeFolder"/>
   </Window.Resources>
+  <Grid>
   <DockPanel>
   <Border x:Name="TabBar" DockPanel.Dock="Top" Background="{DynamicResource SodaShade}" Padding="12,7,12,0"
           AllowDrop="True" DragOver="TabBar_DragOver" DragLeave="TabBar_DragLeave" Drop="TabBar_Drop" PreviewMouseWheel="TabBar_PreviewMouseWheel">
     <DockPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,6">
-      <TextBlock Text="フィルタ" Foreground="{DynamicResource OnHeader}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+      <TextBlock Text="フィルタ" Foreground="{DynamicResource OnSoda}" VerticalAlignment="Center" Margin="0,0,8,0"/>
       <ComboBox x:Name="FilterBox" Width="150" Height="32" SelectionChanged="FilterBox_SelectionChanged"
                 AutomationProperties.Name="拡張子フィルタ" ToolTip="選んだ拡張子のファイルだけを表示"/>
     </StackPanel>
@@ -59,7 +60,7 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
-      <Button x:Name="NewTabButton" Style="{StaticResource HeaderButton}" HorizontalAlignment="Right" Width="32" Height="32" Margin="0,0,4,3"
+      <Button x:Name="NewTabButton" Style="{StaticResource ToolButton}" HorizontalAlignment="Right" Width="32" Height="32" Margin="0,0,4,3"
               Click="NewTab_Click" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ">
         <Path Style="{StaticResource Glyph}" Width="14" Height="14" Data="M7,1 V13 M1,7 H13"/>
       </Button>
@@ -114,28 +115,23 @@
         </Button>
         <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom" VerticalOffset="6"
                StaysOpen="False" AllowsTransparency="True" Opened="SettingsPopup_Opened" Closed="SettingsPopup_Closed">
-          <Border x:Name="SettingsPanel" Width="350" CornerRadius="18" Padding="18,14,18,18" Background="{StaticResource Ice}"
+          <Border x:Name="SettingsPanel" Width="410" CornerRadius="18" Padding="18,14,18,18" Background="{StaticResource Ice}"
                   BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5" KeyDown="SettingsPanel_KeyDown">
             <StackPanel>
               <TextBlock Text="UI の色" FontWeight="Bold" Margin="0,0,0,8"/>
               <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                <RadioButton x:Name="PlaceAll" Style="{StaticResource PlaceButton}" Content="全体" IsChecked="True" Checked="Place_Checked"
-                             Tag="{x:Static local:ColorPlace.All}" ToolTip="ツールバーと枠の色。タブバーも合わせて変わる"/>
-                <RadioButton x:Name="PlaceHeader" Style="{StaticResource PlaceButton}" Content="タブバー" Checked="Place_Checked"
-                             Tag="{x:Static local:ColorPlace.Header}" ToolTip="一番上の、タブが並ぶ帯の色"/>
-                <RadioButton x:Name="PlaceSidebar" Style="{StaticResource PlaceButton}" Content="ブックマーク" Checked="Place_Checked"
-                             Tag="{x:Static local:ColorPlace.Sidebar}" ToolTip="左の欄の背景の色"/>
-                <RadioButton x:Name="PlaceMain" Style="{StaticResource PlaceButton}" Content="メイン" Checked="Place_Checked"
-                             Tag="{x:Static local:ColorPlace.Main}" ToolTip="ファイル一覧の背景の色"/>
+                <RadioButton x:Name="PlaceAll" Style="{StaticResource PlaceButton}" Content="全体・タブバー" IsChecked="True" Checked="Place_Checked"
+                             Tag="{x:Static local:ColorPlace.All}" ToolTip="ツールバーと枠の色。タブバーは、それより少し濃い色になる"/>
+                <RadioButton x:Name="PlacePanel" Style="{StaticResource PlaceButton}" Content="ブックマーク・メイン" Checked="Place_Checked"
+                             Tag="{x:Static local:ColorPlace.Panel}" ToolTip="左の欄とファイル一覧の背景の色"/>
+                <RadioButton x:Name="PlaceBox" Style="{StaticResource PlaceButton}" Content="入力欄" Checked="Place_Checked"
+                             Tag="{x:Static local:ColorPlace.Box}" ToolTip="アドレスバー、検索、フィルタと、一番上のタイトルバーの色"/>
               </StackPanel>
-              <ListBox x:Name="PresetList" Style="{StaticResource Swatches}" SelectionChanged="PresetList_SelectionChanged"
-                       AutomationProperties.Name="色の見本"/>
-              <TextBlock Text="色合い" Margin="0,12,0,4"/>
-              <Slider x:Name="HueSlider" Style="{StaticResource ColorSlider}" Maximum="360" SmallChange="2" LargeChange="15"
-                      ValueChanged="ColorSlider_ValueChanged" AutomationProperties.Name="色合い"/>
-              <TextBlock Text="鮮やかさ" Margin="0,10,0,4"/>
-              <Slider x:Name="VividnessSlider" Style="{StaticResource ColorSlider}" Maximum="{x:Static local:Palette.MaxVividness}"
-                      SmallChange="0.05" LargeChange="0.2" ValueChanged="ColorSlider_ValueChanged" AutomationProperties.Name="鮮やかさ"/>
+              <local:ColorSquare x:Name="ColorCube" Height="190" Picked="ColorCube_Picked" FocusVisualStyle="{StaticResource Focus}"
+                                 AutomationProperties.Name="鮮やかさと明るさ" ToolTip="右ほど鮮やか、下ほど暗い"/>
+              <Slider x:Name="HueSlider" Style="{StaticResource ColorSlider}" Margin="0,12,0,0" Maximum="360" SmallChange="2" LargeChange="15"
+                      Background="{x:Static local:Palette.HueBand}" ValueChanged="HueSlider_ValueChanged"
+                      AutomationProperties.Name="色相" ToolTip="色相"/>
               <DockPanel Margin="0,14,0,0">
                 <TextBlock Text="カラーコード" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <Border Height="34" CornerRadius="17" Background="{StaticResource Ice}" BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5">
@@ -147,7 +143,7 @@
               </DockPanel>
               <TextBlock x:Name="ColorHint" Visibility="Collapsed" Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource Cherry}"
                          TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" Text="# と 6 桁の 0〜9、A〜F で入力。例: #BFE9D8"/>
-              <Button x:Name="ResetPlace" Style="{StaticResource ResetButton}" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,12,0,0"
+              <Button x:Name="ResetPlace" Style="{StaticResource ResetButton}" HorizontalAlignment="Left" Margin="0,12,0,0"
                       Content="この場所を元に戻す" Click="ResetPlace_Click"/>
             </StackPanel>
           </Border>
@@ -159,8 +155,8 @@
         <ColumnDefinition Width="2*"/>
         <ColumnDefinition Width="*" MinWidth="250" MaxWidth="360"/>
       </Grid.ColumnDefinitions>
-      <Border Grid.Column="1" Height="38" Margin="10,0,0,0" CornerRadius="19" Background="{StaticResource Ice}"
-              BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5">
+      <Border Grid.Column="1" Height="38" Margin="10,0,0,0" CornerRadius="19" Background="{DynamicResource BoxBack}" TextElement.Foreground="{DynamicResource BoxInk}"
+              BorderBrush="{DynamicResource BoxEdge}" BorderThickness="1.5">
         <DockPanel>
           <Path Style="{StaticResource Glyph}" Width="15" Height="15" StrokeThickness="2.2" Margin="13,0,0,0" VerticalAlignment="Center"
                 Data="M6,1.2 A4.8,4.8 0 1 1 5.99,1.2 Z M9.6,9.6 L13.6,13.6"/>
@@ -169,16 +165,17 @@
           <Button x:Name="ClearSearchButton" DockPanel.Dock="Right" Style="{StaticResource TabClose}" Visibility="Collapsed"
                   Click="ClearSearch_Click" ToolTip="検索をやめる (Esc)" AutomationProperties.Name="検索をやめる"/>
           <Grid>
-            <TextBlock x:Name="SearchHint" Text="検索" Margin="9,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
+            <TextBlock x:Name="SearchHint" Text="検索" Margin="9,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource BoxInkSoft}"/>
             <TextBox x:Name="SearchBox" Margin="6,0,0,0" VerticalContentAlignment="Center" BorderThickness="0" Background="Transparent"
-                     Foreground="{DynamicResource Ink}" SelectionBrush="{StaticResource Cherry}" ToolTip="名前で探す (Ctrl+F)"
+                     Foreground="{DynamicResource BoxInk}" CaretBrush="{DynamicResource BoxInk}" SelectionBrush="{DynamicResource BoxMark}" ToolTip="名前で探す (Ctrl+F)"
                      AutomationProperties.Name="検索" TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown"/>
           </Grid>
         </DockPanel>
       </Border>
-      <Border x:Name="AddressBar" Height="38" CornerRadius="19" Background="{StaticResource Ice}"
-              BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5" Cursor="IBeam"
-              MouseLeftButtonDown="AddressBar_MouseLeftButtonDown">
+      <Border x:Name="AddressBar" Height="38" CornerRadius="19" Background="{DynamicResource BoxBack}"
+              BorderBrush="{DynamicResource BoxEdge}" BorderThickness="1.5" Cursor="IBeam"
+              MouseLeftButtonDown="AddressBar_MouseLeftButtonDown"
+              AllowDrop="True" DragEnter="Address_DragOver" DragOver="Address_DragOver" DragLeave="Folder_DragLeave" Drop="Address_Drop">
         <Border.ContextMenu>
           <ContextMenu>
             <MenuItem Header="アドレスをコピー" Click="CopyAddress_Click"/>
@@ -193,7 +190,7 @@
               <ControlTemplate TargetType="Button">
                 <Grid Background="Transparent">
                   <Path x:Name="StarShape" Width="21" Height="21" Stretch="Uniform" Fill="{TemplateBinding Background}"
-                        Stroke="{StaticResource Cherry}" StrokeThickness="2" StrokeLineJoin="Round" RenderTransformOrigin="0.5,0.5"
+                        Stroke="{DynamicResource BoxMark}" StrokeThickness="2" StrokeLineJoin="Round" RenderTransformOrigin="0.5,0.5"
                         Data="M10,1 L12.8,6.8 L19,7.6 L14.4,12 L15.6,18.4 L10,15.2 L4.4,18.4 L5.6,12 L1,7.6 L7.2,6.8 Z"/>
                 </Grid>
                 <ControlTemplate.Triggers>
@@ -221,7 +218,7 @@
                   <DataTemplate>
                     <StackPanel Orientation="Horizontal">
                       <Button Style="{StaticResource Crumb}" Content="{Binding Name}" Cursor="Hand" Click="Crumb_Click"/>
-                      <Path Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource SodaDeep}" StrokeThickness="2" VerticalAlignment="Center"
+                      <Path Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource BoxArrow}" StrokeThickness="2" VerticalAlignment="Center"
                             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="2,0"/>
                     </StackPanel>
                   </DataTemplate>
@@ -229,8 +226,8 @@
               </ItemsControl>
             </ScrollViewer>
             <TextBox x:Name="AddressBox" Visibility="Collapsed" Margin="14,0,4,0" VerticalContentAlignment="Center"
-                     BorderThickness="0" Background="{StaticResource Ice}" Foreground="{DynamicResource Ink}"
-                     SelectionBrush="{StaticResource Cherry}" AutomationProperties.Name="アドレス"
+                     BorderThickness="0" Background="{DynamicResource BoxBack}" Foreground="{DynamicResource BoxInk}" CaretBrush="{DynamicResource BoxInk}"
+                     SelectionBrush="{DynamicResource BoxMark}" AutomationProperties.Name="アドレス"
                      PreviewKeyDown="AddressBox_PreviewKeyDown" LostFocus="AddressBox_LostFocus"/>
           </Grid>
         </DockPanel>
@@ -263,12 +260,12 @@
                    AutomationProperties.Name="ブックマーク"
                    PreviewMouseLeftButtonDown="Bookmarks_PreviewMouseLeftButtonDown" PreviewMouseMove="Bookmarks_PreviewMouseMove"
                    PreviewMouseLeftButtonUp="Side_PreviewMouseLeftButtonUp" PreviewMouseRightButtonDown="Side_PreviewMouseRightButtonDown"
-                   KeyDown="Side_KeyDown" DragOver="Bookmarks_DragOver" DragLeave="Bookmarks_DragLeave" Drop="Bookmarks_Drop"
+                   KeyDown="Side_KeyDown" DragEnter="Bookmarks_DragOver" DragOver="Bookmarks_DragOver" DragLeave="Bookmarks_DragLeave" Drop="Bookmarks_Drop"
                    ContextMenuOpening="Side_ContextMenuOpening">
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <DockPanel>
-                  <Button x:Name="RemoveButton" DockPanel.Dock="Right" Style="{StaticResource TabClose}" Opacity="0.5" Click="RemoveBookmark_Click"
+                  <Button x:Name="RemoveButton" DockPanel.Dock="Right" Style="{StaticResource TabClose}" Width="18" Height="18" Opacity="0.5" Click="RemoveBookmark_Click"
                           ToolTip="ブックマークから外す (フォルダは消えない)" AutomationProperties.Name="ブックマークから外す"/>
                   <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource SideRow}"/>
                 </DockPanel>
@@ -288,7 +285,8 @@
           <ListBox x:Name="DriveList" Grid.Row="3" Style="{StaticResource SideList}" AutomationProperties.Name="ドライブ"
                    Visibility="{Binding IsChecked, ElementName=DrivesToggle, Converter={StaticResource ShowIf}}"
                    PreviewMouseLeftButtonUp="Side_PreviewMouseLeftButtonUp" PreviewMouseRightButtonDown="Side_PreviewMouseRightButtonDown"
-                   KeyDown="Side_KeyDown" ContextMenuOpening="Side_ContextMenuOpening"/>
+                   KeyDown="Side_KeyDown" ContextMenuOpening="Side_ContextMenuOpening"
+                   AllowDrop="True" DragEnter="Drives_DragOver" DragOver="Drives_DragOver" DragLeave="Folder_DragLeave" Drop="Drives_Drop"/>
         </Grid>
       </Border>
 
@@ -307,7 +305,8 @@
         </GridSplitter.Template>
       </GridSplitter>
 
-      <Border x:Name="MainPanel" Grid.Column="2" CornerRadius="18" Background="{DynamicResource PanelBack}" Padding="7,5,3,7" BorderBrush="{DynamicResource PanelEdge}" BorderThickness="1">
+      <Border x:Name="MainPanel" Grid.Column="2" AllowDrop="True" DragEnter="Main_DragOver" DragOver="Main_DragOver" DragLeave="Folder_DragLeave" Drop="Main_Drop"
+              CornerRadius="18" Background="{DynamicResource PanelBack}" Padding="7,5,3,7" BorderBrush="{DynamicResource PanelEdge}" BorderThickness="1">
         <Grid>
           <local:FileListView x:Name="FileList" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource ListInk}"
                     FontFamily="{StaticResource ListFont}" FontSize="12" FontWeight="Normal" SelectionMode="Extended" TextSearch.TextPath="Name"
@@ -366,6 +365,7 @@
               </GridView>
             </ListView.View>
           </local:FileListView>
+          <local:SelectionBand x:Name="Band" IsHitTestVisible="False"/>
           <Popup x:Name="RenamePopup" Placement="Relative" PlacementTarget="{Binding ElementName=FileList}" StaysOpen="False" AllowsTransparency="True"
                  Opened="RenamePopup_Opened" Closed="RenamePopup_Closed">
             <Border Padding="1,2" Background="{DynamicResource PanelBack}" BorderBrush="{DynamicResource ListInkSoft}" BorderThickness="1">
@@ -400,4 +400,9 @@
     </DockPanel>
   </Grid>
   </DockPanel>
+  <!-- ファイルを落とす先を囲む枠 -->
+  <Grid x:Name="DropLayer" IsHitTestVisible="False">
+    <Rectangle x:Name="DropFrame" HorizontalAlignment="Left" VerticalAlignment="Top" Stroke="{StaticResource Cherry}" StrokeThickness="2" Visibility="Collapsed"/>
+  </Grid>
+  </Grid>
 </Window>

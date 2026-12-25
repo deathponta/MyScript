@@ -17,12 +17,16 @@ public sealed class Settings
     public double Hue { get; set; } = Palette.DefaultHue;
     public double Vividness { get; set; } = 1;
     public string? Color { get; set; } // "#RRGGBB"。あれば色合いと鮮やかさより優先する
-    // 場所ごとの色。無ければタブバーは全体に合わせ、残り 2 つは白
-    public string? HeaderColor { get; set; }
-    public string? SidebarColor { get; set; }
-    public string? MainColor { get; set; }
+    public string? PanelColor { get; set; } // ブックマークとメイン。無ければ白
+    public string? BoxColor { get; set; } // アドレスバー、検索、フィルタ、タイトルバー。無ければ白
     public List<string> Tabs { get; set; } = [];
     public int ActiveTab { get; set; }
+
+    // 旧版はブックマークとメインの色を別々に持っていた。読んだら PanelColor に移し、次に書く時に消える
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SidebarColor { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MainColor { get; set; }
 
     // 読み書きした時点のファイルの日時。他の窓が書き換えたかを見分ける
     [JsonIgnore]
@@ -72,6 +76,8 @@ static class SettingsStore
             var settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
             settings.Bookmarks ??= [];
             settings.Tabs ??= [];
+            settings.PanelColor ??= settings.MainColor ?? settings.SidebarColor;
+            settings.MainColor = settings.SidebarColor = null;
             settings.Stamp = stamp;
             return settings;
         }

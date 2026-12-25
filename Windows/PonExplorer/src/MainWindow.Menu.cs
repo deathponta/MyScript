@@ -9,7 +9,7 @@ using System.Windows.Threading;
 
 namespace PonExplorer;
 
-// 右クリックメニューと、そこから始まる名前の変更
+// 右クリックメニューと、名前の変更
 public partial class MainWindow
 {
     Entry? renaming;
@@ -69,7 +69,9 @@ public partial class MainWindow
                 BeginRename(items[0]);
                 break;
             default:
-                Run(menu, id, Path.GetDirectoryName(items[0].FullPath) ?? current, at);
+                var cut = menu.Verb(id) == "cut";
+                Run(menu, id, Path.GetDirectoryName(items[0].FullPath) ?? current, at, into: items[0].FullPath);
+                if (cut) MarkCut(items);
                 break;
         }
     }
@@ -108,9 +110,26 @@ public partial class MainWindow
     // 余白のメニューに Windows は貼り付けを入れないので、フォルダ自身のメニューから借りる
     void Paste()
     {
+        if (!CanPaste)
+        {
+            ShowMessage("コピーしたファイルが無い。");
+            return;
+        }
+        if (ClipboardStep(current) is { Changes.Count: > 0 } step && !step.Changes.Exists(c => Path.Exists(c.From)))
+        {
+            ShowMessage("切り取ったファイルが、元の場所にもう無い。");
+            return;
+        }
         using var menu = ShellMenu.ForItems(Handle, [current]);
         if (menu.Find("paste") is > 0 and var id) Run(menu, id, current, Pointer());
         else ShowMessage("ここには貼り付けられない。");
+    }
+
+    // 他のソフトがクリップボードを使っている間は読めない
+    static Step? ClipboardStep(string into)
+    {
+        try { return UndoLog.Pasted(Clipboard.GetDataObject(), into); }
+        catch (COMException) { return null; }
     }
 
     void RunFolder(ShellMenu menu, int id, ScreenPoint at)
@@ -123,7 +142,7 @@ public partial class MainWindow
         if (creates) NameCreated(before);
     }
 
-    void Run(ShellMenu menu, int id, string folder, ScreenPoint at, bool wait = false)
+    void Run(ShellMenu menu, int id, string folder, ScreenPoint at, bool wait = false, string? into = null)
     {
         if (id == 0) return;
         if (menu.Own(id) is { } own)
@@ -131,7 +150,17 @@ public partial class MainWindow
             own();
             return;
         }
-        try { menu.Invoke(id, folder, at.X, at.Y, wait); }
+        var step = menu.Verb(id) switch
+        {
+            "paste" => ClipboardStep(into ?? folder),
+            "delete" => UndoLog.Deleted,
+            _ => null,
+        };
+        try
+        {
+            menu.Invoke(id, folder, at.X, at.Y, wait);
+            UndoLog.Note(step);
+        }
         catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException or NotImplementedException or InvalidCastException)
         {
             ShowMessage($"実行できない: {e.Message}");
@@ -175,6 +204,40 @@ public partial class MainWindow
     }
 
     // ---- 名前の変更 ----
+
+    readonly DispatcherTimer renameTimer = new() { Interval = TimeSpan.FromMilliseconds(GetDoubleClickTime() + 50) };
+    string renameSoon = "";
+    bool nameClicked;
+    long activatedAt;
+
+    void RenameSelected()
+    {
+        if (FileList.SelectedItems.Count == 1) BeginRename(Selected.First());
+        else if (FileList.SelectedItems.Count > 1) ShowMessage("名前を変えられるのは 1 個ずつ。1 個だけ選ぶ。");
+    }
+
+    // ダブルクリックの 1 回目かもしれないので、2 回目が来ないと分かるまで待つ
+    void RenameSoon(Entry entry)
+    {
+        renameSoon = entry.FullPath;
+        renameTimer.Stop();
+        renameTimer.Start();
+    }
+
+    void RenameTimer_Tick(object? sender, EventArgs e)
+    {
+        renameTimer.Stop();
+        if (IsTyping || Mouse.LeftButton == MouseButtonState.Pressed) return;
+        if (FileList.SelectedItems.Count == 1 && Selected.First() is var entry && entry.FullPath == renameSoon) BeginRename(entry);
+    }
+
+    // 文字の欄は列の幅いっぱいにあるので、文字の載っている所だけを名前と見なす
+    static bool OnName(object source, Entry entry, double x)
+    {
+        if (source is not TextBlock text || text.Text != entry.Name) return false;
+        var left = text.TextAlignment == TextAlignment.Center ? (text.ActualWidth - text.DesiredSize.Width) / 2 : 0;
+        return x >= left && x <= left + text.DesiredSize.Width;
+    }
 
     void BeginRename(Entry entry)
     {
@@ -225,31 +288,76 @@ public partial class MainWindow
             ShowMessage("名前に使えない文字がある: \\ / : * ? \" < > |");
             return;
         }
-        try { ShellMenu.Rename(Handle, entry.FullPath, name); }
+        var step = UndoLog.Renamed(entry.FullPath, Path.Combine(entry.Folder, name));
+        try
+        {
+            ShellMenu.Rename(Handle, entry.FullPath, name);
+            UndoLog.Note(step);
+        }
         catch (Exception error) when (error is COMException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             ShowMessage($"名前を変えられない: {entry.Name}\n{error.Message}");
             return;
         }
-        if (SamePath(entry.Folder, current)) await ReadAndSelect(_ => Path.Combine(entry.Folder, name));
+        if (SamePath(entry.Folder, current)) await ReadAndSelect(_ => [Path.Combine(entry.Folder, name)]);
+    }
+
+    // ---- 元に戻す ----
+
+    async Task Undo()
+    {
+        while (UndoLog.Take() is { } step)
+        {
+            if (step.Changes.Count == 0)
+            {
+                var hint = step.Name == UndoLog.Deleted.Name ? "ごみ箱からは戻せる。" : "";
+                ShowMessage($"直前の{step.Name}は元に戻せない。{hint}もう 1 回押すと、その前の作業を戻す。");
+                return;
+            }
+            var (ready, untouched) = await Task.Run(() => (step.Changes.Where(c => c.CanRevert).ToList(), step.Changes.TrueForAll(c => Path.Exists(c.From))));
+            if (ready.Count == 0 && untouched) continue; // 確認画面で取り消された作業
+            if (ready.Count > 0) await Restore(step, ready);
+            else ShowMessage($"{step.Name}を元に戻せない。その後で動かされたか、移した先に同じ名前の物があった。");
+            return;
+        }
+        ShowMessage("元に戻す作業が無い。");
+    }
+
+    async Task Restore(Step step, List<Change> ready)
+    {
+        ShowMessage(null);
+        try { ShellMenu.Restore(Handle, ready); }
+        catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            ShowMessage($"{step.Name}を元に戻せない: {e.Message}");
+            await Reload();
+            return;
+        }
+        var here = ready.Select(c => c.From).Where(p => SamePath(Path.GetDirectoryName(p)!, current)).ToList();
+        if (here.Count > 0 && !IsDeep) await ReadAndSelect(_ => here);
+        else await Reload();
+        if (ready.Count < step.Changes.Count) ShowMessage($"{step.Name}のうち {step.Changes.Count - ready.Count} 個は元に戻せなかった。");
+        // 開いていない所で起きたことは、見ても分からない
+        else if (here.Count == 0 && !ready.Exists(c => SamePath(Path.GetDirectoryName(c.To)!, current)))
+            ShowMessage($"{step.Name}を元に戻した: {Path.GetFileName(ready[0].From)}{(ready.Count > 1 ? $" など {ready.Count} 個" : "")}");
     }
 
     // 作ったばかりの物を選び、エクスプローラーと同じように名前の入力から始める
     async void NameCreated(HashSet<string> before)
     {
-        await ReadAndSelect(loaded => loaded.Select(x => x.FullPath).Where(x => !before.Contains(x)).ToList() is [var only] ? only : null);
+        await ReadAndSelect(loaded => loaded.Select(x => x.FullPath).Where(x => !before.Contains(x)).ToList() is [var only] ? [only] : null);
         if (FileList.SelectedItem is Entry made && !before.Contains(made.FullPath)) BeginRename(made);
     }
 
     // サブフォルダの検索結果は、変化のあったフォルダだけが自動で読み直される
-    async Task ReadAndSelect(Func<List<Entry>, string?> pick)
+    async Task ReadAndSelect(Func<List<Entry>, List<string>?> pick)
     {
         var folder = current;
         // 同時に始まった自動更新に追い越されることがある
         for (var tries = 0; tries < 3 && moving is null && !IsDeep && SamePath(folder, current); tries++)
         {
             if (await Load(folder) is not { } loaded) continue;
-            if (SamePath(folder, current) && pick(loaded) is { } path) ShowEntries(loaded, [path], null);
+            if (SamePath(folder, current) && pick(loaded) is { } paths) ShowEntries(loaded, paths, null);
             return;
         }
     }
@@ -279,6 +387,9 @@ public partial class MainWindow
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern uint RegisterClipboardFormat(string name);
+
+    [DllImport("user32.dll")]
+    static extern uint GetDoubleClickTime();
 
     [DllImport("user32.dll")]
     static extern bool GetCursorPos(out ScreenPoint point);

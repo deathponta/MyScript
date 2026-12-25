@@ -78,10 +78,14 @@ sealed class ShellMenu : IDisposable
         }
     }
 
-    static IContextMenu FolderMenu(string folder)
+    static IContextMenu FolderMenu(string folder) => (IContextMenu)Bind(folder, ForBackground, typeof(IContextMenu).GUID);
+
+    public static object Bind(string path, Guid handler, Guid kind) => Item(path).BindToHandler(IntPtr.Zero, handler, kind);
+
+    static IShellItem Item(string path)
     {
-        Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(folder, IntPtr.Zero, typeof(IShellItem).GUID, out var item));
-        return (IContextMenu)item.BindToHandler(IntPtr.Zero, ForBackground, typeof(IContextMenu).GUID);
+        Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItem).GUID, out var item));
+        return item;
     }
 
     // PonExplorer の項目は、太字の「開く」のすぐ下に入れる。それが無いメニューでは一番上。
@@ -206,16 +210,36 @@ sealed class ShellMenu : IDisposable
     }
 
     // 同じ名前がある時や権限が要る時の確認は Windows が出す。エクスプローラーの Ctrl+Z で戻せる
-    public static void Rename(IntPtr window, string path, string name)
+    public static void Rename(IntPtr window, string path, string name) => Work(window, 0, work => work.RenameItem(Item(path), name, IntPtr.Zero));
+
+    // ごみ箱へ送る。ごみ箱の無い場所では、完全に消してよいか Windows が聞く
+    public static void Recycle(IntPtr window, IEnumerable<string> paths) => Work(window, RecycleOnDelete | WarnIfPermanent, work =>
     {
-        Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItem).GUID, out var item));
+        foreach (var path in paths) work.DeleteItem(Item(path), IntPtr.Zero);
+    });
+
+    // 動いた物を、元のフォルダの元の名前へ戻す。先に別の物がある時は Windows が聞く
+    public static void Restore(IntPtr window, IEnumerable<Change> changes) => Work(window, 0, work =>
+    {
+        foreach (var (from, to, _) in changes)
+        {
+            var (folder, name) = (Path.GetDirectoryName(from)!, Path.GetFileName(from));
+            if (string.Equals(folder, Path.GetDirectoryName(to), StringComparison.OrdinalIgnoreCase)) work.RenameItem(Item(to), name, IntPtr.Zero);
+            else work.MoveItem(Item(to), Item(folder), name, IntPtr.Zero);
+        }
+    });
+
+    static void Work(IntPtr window, uint flags, Action<IFileOperation> plan)
+    {
         var work = (IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("3ad05575-8857-4850-9277-11b85bdb8e09"))!)!;
         work.SetOwnerWindow(window);
-        work.SetOperationFlags(AllowUndo | AddUndoRecord | ShowElevation);
-        work.RenameItem(item, name, IntPtr.Zero);
+        work.SetOperationFlags(AllowUndo | AddUndoRecord | ShowElevation | flags);
+        plan(work);
         var result = work.PerformOperations();
         if (!Cancelled(result)) Marshal.ThrowExceptionForHR(result);
     }
+
+    public static bool ShowProperties(IntPtr window, string path) => SHObjectProperties(window, FilePath, path, null);
 
     // ユーザーが確認画面で取り消した
     static bool Cancelled(int result) => result is unchecked((int)0x800704C7) or unchecked((int)0x80270000);
@@ -232,11 +256,11 @@ sealed class ShellMenu : IDisposable
     // ---- Windows との境目 ----
 
     const int InitMenuPopup = 0x117, DrawItem = 0x2B, MeasureItem = 0x2C, MenuChar = 0x120;
-    const uint ByPosition = 0x400, Grayed = 0x1,Separator = 0x800, ReturnCommand = 0x100, RightButton = 0x2, UnicodeVerb = 4;
+    const uint ByPosition = 0x400, Grayed = 0x1,Separator = 0x800, ReturnCommand = 0x100, RightButton = 0x2, UnicodeVerb = 4, FilePath = 2;
     const int UnicodeInfo = 0x4000, MayRunLater = 0x100000, ShiftDown = 0x10000000, HasPoint = 0x20000000, ControlDown = 0x40000000;
-    const uint AllowUndo = 0x40, ShowElevation = 0x40000, AddUndoRecord = 0x20000000;
+    const uint AllowUndo = 0x40, ShowElevation = 0x40000, AddUndoRecord = 0x20000000, RecycleOnDelete = 0x80000, WarnIfPermanent = 0x4000;
 
-    static readonly Guid ForSelection = new("3981e225-f559-11d3-8e3a-00c04f6837d5");
+    public static readonly Guid ForSelection = new("3981e225-f559-11d3-8e3a-00c04f6837d5");
     static readonly Guid ForBackground = new("3981e226-f559-11d3-8e3a-00c04f6837d5");
 
     [StructLayout(LayoutKind.Sequential)]
@@ -325,11 +349,11 @@ sealed class ShellMenu : IDisposable
         void ApplyPropertiesToItems();
         void RenameItem(IShellItem item, [MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr sink);
         void RenameItems();
-        void MoveItem();
+        void MoveItem(IShellItem item, IShellItem folder, [MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr sink);
         void MoveItems();
         void CopyItem();
         void CopyItems();
-        void DeleteItem();
+        void DeleteItem(IShellItem item, IntPtr sink);
         void DeleteItems();
         void NewItem();
         [PreserveSig] int PerformOperations();
@@ -349,6 +373,9 @@ sealed class ShellMenu : IDisposable
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     static extern int SHCreateItemFromParsingName(string path, IntPtr context, in Guid id, out IShellItem item);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern bool SHObjectProperties(IntPtr window, uint kind, string path, string? page);
 
     [DllImport("user32.dll")]
     static extern IntPtr CreatePopupMenu();

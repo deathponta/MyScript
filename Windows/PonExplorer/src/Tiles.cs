@@ -21,11 +21,22 @@ public sealed class TilePanel : VirtualizingPanel, IScrollInfo
 
     public double TileWidth { get; set; }
     public double TileHeight { get; set; }
-    public int Columns { get; private set; } = 1;
-    public int PageRows => Math.Max(1, (int)(viewport.Height / TileHeight));
-    public int FirstVisible => (int)Math.Ceiling(offset / TileHeight) * Columns;
 
-    double Extent => (count + Columns - 1) / Columns * TileHeight;
+    // 上から下へ並べ、横へスクロールする。false なら左から右へ並べ、縦へスクロールする
+    public bool Sideways { get; set; }
+
+    // 1 段(横へスクロールする時は 1 列)に入る数
+    public int PerLine { get; private set; } = 1;
+    public int PageLines => Math.Max(1, (int)(Shown / LineSize));
+    public int FirstVisible => (int)Math.Ceiling(offset / LineSize) * PerLine;
+
+    double LineSize => Sideways ? TileWidth : TileHeight;
+    double Shown => Sideways ? viewport.Width : viewport.Height;
+    double Extent => (count + PerLine - 1) / PerLine * LineSize;
+    double Notch => Sideways ? TileWidth : WheelStep; // 横は 1 列ずつ送る
+
+    // 縦へスクロールする時は、右端の余りを各コマに分ける
+    Size TileSize(Size area) => new(Sideways ? TileWidth : area.Width / PerLine, TileHeight);
 
     protected override Size MeasureOverride(Size available)
     {
@@ -33,12 +44,12 @@ public sealed class TilePanel : VirtualizingPanel, IScrollInfo
         IItemContainerGenerator generator = ItemContainerGenerator;
         count = ItemsControl.GetItemsOwner(this).Items.Count;
         viewport = available;
-        Columns = Math.Max(1, (int)(available.Width / TileWidth));
+        PerLine = Math.Max(1, (int)(Sideways ? available.Height / TileHeight : available.Width / TileWidth));
         offset = Clamp(offset);
         ScrollOwner?.InvalidateScrollInfo();
 
-        var first = (int)(offset / TileHeight) * Columns;
-        var last = Math.Min(count, (int)Math.Ceiling((offset + available.Height) / TileHeight) * Columns) - 1;
+        var first = (int)(offset / LineSize) * PerLine;
+        var last = Math.Min(count, (int)Math.Ceiling((offset + Shown) / LineSize) * PerLine) - 1;
 
         for (var i = children.Count - 1; i >= 0; i--)
         {
@@ -66,18 +77,19 @@ public sealed class TilePanel : VirtualizingPanel, IScrollInfo
                 }
             }
         }
-        foreach (UIElement child in children) child.Measure(new Size(available.Width / Columns, TileHeight));
+        foreach (UIElement child in children) child.Measure(TileSize(available));
         return available;
     }
 
     protected override Size ArrangeOverride(Size final)
     {
         IItemContainerGenerator generator = ItemContainerGenerator;
-        var width = final.Width / Columns;
+        var size = TileSize(final);
         for (var i = 0; i < InternalChildren.Count; i++)
         {
-            var index = generator.IndexFromGeneratorPosition(new GeneratorPosition(i, 0));
-            InternalChildren[i].Arrange(new Rect(index % Columns * width, index / Columns * TileHeight - offset, width, TileHeight));
+            var (line, place) = Math.DivRem(generator.IndexFromGeneratorPosition(new GeneratorPosition(i, 0)), PerLine);
+            var at = Sideways ? new Point(line * size.Width - offset, place * size.Height) : new Point(place * size.Width, line * size.Height - offset);
+            InternalChildren[i].Arrange(new Rect(at, size));
         }
         return final;
     }
@@ -88,58 +100,85 @@ public sealed class TilePanel : VirtualizingPanel, IScrollInfo
             RemoveInternalChildRange(args.Position.Index, args.ItemUICount);
     }
 
-    protected override void BringIndexIntoView(int index) => Reveal(index / Columns * TileHeight, TileHeight);
-
-    void Reveal(double top, double height)
+    // 囲まれた物の番号。area は先頭のコマの左上から数える
+    public List<int> IndexesIn(Rect area)
     {
-        if (top < offset) SetVerticalOffset(top);
-        else if (top + height > offset + viewport.Height) SetVerticalOffset(top + height - viewport.Height);
+        var size = TileSize(viewport);
+        var gap = Sideways ? 0 : 8; // サムネイルの間の隙間に触れただけでは選ばない
+        var (from, to) = Sideways ? (area.Left, area.Right) : (area.Top, area.Bottom);
+        var found = new List<int>();
+        for (var i = Math.Max(0, (int)(from / LineSize)) * PerLine; i < Math.Min(count, ((int)(to / LineSize) + 1) * PerLine); i++)
+        {
+            var (line, place) = Math.DivRem(i, PerLine);
+            var corner = Sideways ? new Point(line * size.Width, place * size.Height) : new Point(place * size.Width, line * size.Height);
+            if (new Rect(corner.X + gap, corner.Y + gap, size.Width - gap * 2, size.Height - gap * 2).IntersectsWith(area)) found.Add(i);
+        }
+        return found;
     }
 
-    double Clamp(double y) => Math.Clamp(y, 0, Math.Max(0, Extent - viewport.Height));
+    protected override void BringIndexIntoView(int index) => Reveal(index / PerLine * LineSize, LineSize);
+
+    void Reveal(double start, double size)
+    {
+        if (start < offset) MoveTo(start);
+        else if (start + size > offset + Shown) MoveTo(start + size - Shown);
+    }
+
+    double Clamp(double at) => Math.Clamp(at, 0, Math.Max(0, Extent - Shown));
+
+    void MoveTo(double at)
+    {
+        at = Clamp(at);
+        if (at == offset) return;
+        offset = at;
+        ScrollOwner?.InvalidateScrollInfo();
+        InvalidateMeasure();
+    }
 
     // ---- IScrollInfo ----
 
     public ScrollViewer? ScrollOwner { get; set; }
     public bool CanVerticallyScroll { get; set; }
     public bool CanHorizontallyScroll { get; set; }
-    public double ExtentWidth => viewport.Width;
-    public double ExtentHeight => Extent;
+    public double ExtentWidth => Sideways ? Extent : viewport.Width;
+    public double ExtentHeight => Sideways ? viewport.Height : Extent;
     public double ViewportWidth => viewport.Width;
     public double ViewportHeight => viewport.Height;
-    public double HorizontalOffset => 0;
-    public double VerticalOffset => offset;
+    public double HorizontalOffset => Sideways ? offset : 0;
+    public double VerticalOffset => Sideways ? 0 : offset;
 
     public void SetVerticalOffset(double y)
     {
-        y = Clamp(y);
-        if (y == offset) return;
-        offset = y;
-        ScrollOwner?.InvalidateScrollInfo();
-        InvalidateMeasure();
+        if (!Sideways) MoveTo(y);
+    }
+
+    public void SetHorizontalOffset(double x)
+    {
+        if (Sideways) MoveTo(x);
     }
 
     public Rect MakeVisible(Visual visual, Rect rectangle)
     {
         if (!IsAncestorOf(visual)) return Rect.Empty;
         var bounds = visual.TransformToAncestor(this).TransformBounds(rectangle);
-        Reveal(bounds.Top + offset, bounds.Height);
+        if (Sideways) Reveal(bounds.Left + offset, bounds.Width);
+        else Reveal(bounds.Top + offset, bounds.Height);
         return bounds;
     }
 
-    public void LineUp() => SetVerticalOffset(offset - WheelStep);
-    public void LineDown() => SetVerticalOffset(offset + WheelStep);
+    // 動く向きは 1 つだけなので、普通の縦のホイールでも横へ送れる
+    public void LineUp() => MoveTo(offset - Notch);
+    public void LineDown() => MoveTo(offset + Notch);
+    public void PageUp() => MoveTo(offset - Shown);
+    public void PageDown() => MoveTo(offset + Shown);
+    public void LineLeft() => LineUp();
+    public void LineRight() => LineDown();
+    public void PageLeft() => PageUp();
+    public void PageRight() => PageDown();
     public void MouseWheelUp() => LineUp();
     public void MouseWheelDown() => LineDown();
-    public void PageUp() => SetVerticalOffset(offset - viewport.Height);
-    public void PageDown() => SetVerticalOffset(offset + viewport.Height);
-    public void SetHorizontalOffset(double x) { }
-    public void LineLeft() { }
-    public void LineRight() { }
-    public void MouseWheelLeft() { }
-    public void MouseWheelRight() { }
-    public void PageLeft() { }
-    public void PageRight() { }
+    public void MouseWheelLeft() => LineUp();
+    public void MouseWheelRight() => LineDown();
 }
 
 // 標準のキー移動は画面外のコマへ進めないので、TilePanel の時だけ自前で動かす
@@ -150,8 +189,87 @@ public sealed class FileListView : ListView
 
     public ScrollViewer? Scroll => FindScroll(this);
 
-    TilePanel? Tiles => Scroll?.Content is ItemsPresenter presenter && VisualTreeHelper.GetChildrenCount(presenter) > 0
-        ? VisualTreeHelper.GetChild(presenter, 0) as TilePanel : null;
+    // 切り取った物の行に付ける印。中の絵まで届いて薄くなる (Theme.xaml)
+    public static readonly DependencyProperty IsCutProperty = DependencyProperty.RegisterAttached("IsCut", typeof(bool), typeof(FileListView),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+
+    public static bool GetIsCut(DependencyObject at) => (bool)at.GetValue(IsCutProperty);
+    public static void SetIsCut(DependencyObject at, bool value) => at.SetValue(IsCutProperty, value);
+
+    protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+    {
+        base.PrepareContainerForItemOverride(element, item);
+        SetIsCut(element, item is Entry entry && CutFiles.Has(entry.FullPath));
+    }
+
+    // 画面に出ている行だけを塗り直す。他の行は、出てくる時に決まる
+    public void ShowCut() => ShowCut(this);
+
+    static void ShowCut(DependencyObject at)
+    {
+        if (at is ListViewItem { Content: Entry entry })
+        {
+            SetIsCut(at, CutFiles.Has(entry.FullPath));
+            return;
+        }
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++) ShowCut(VisualTreeHelper.GetChild(at, i));
+    }
+
+    TilePanel? Tiles => Host as TilePanel;
+
+    Panel? Host => Scroll?.Content is ItemsPresenter presenter && VisualTreeHelper.GetChildrenCount(presenter) > 0
+        ? VisualTreeHelper.GetChild(presenter, 0) as Panel : null;
+
+    // スクロールした量。一覧表示だけは横の量になる
+    public double Offset => Tiles is { Sideways: true } tiles ? tiles.HorizontalOffset : Scroll?.VerticalOffset ?? 0;
+
+    public void ScrollTo(double offset)
+    {
+        if (Tiles is { Sideways: true }) Scroll?.ScrollToHorizontalOffset(offset);
+        else Scroll?.ScrollToVerticalOffset(offset);
+    }
+
+    // ---- 囲んで選ぶ (SelectionBand) ----
+
+    // 行の並ぶ範囲。見出しとスクロールバーは入らない
+    public Rect Viewport => Host is { } host ? new Rect(host.TranslatePoint(new Point(), this), host.RenderSize) : new Rect(RenderSize);
+
+    // 詳細表示の縦のスクロールは、画素ではなく行で数える
+    double RowHeight => ItemContainerGenerator.ContainerFromIndex((int)(Scroll?.VerticalOffset ?? 0)) is ListViewItem { ActualHeight: > 0 } row ? row.ActualHeight : 22;
+
+    // 先頭の物の左上が、一覧の左上からどれだけ離れているか
+    public Vector Scrolled
+    {
+        get
+        {
+            var scrolled = Tiles is { } tiles ? new Vector(tiles.HorizontalOffset, tiles.VerticalOffset)
+                : new Vector(Scroll?.HorizontalOffset ?? 0, (Scroll?.VerticalOffset ?? 0) * RowHeight);
+            return scrolled - (Vector)Viewport.TopLeft;
+        }
+    }
+
+    public List<int> IndexesIn(Rect area)
+    {
+        if (Tiles is { } tiles) return tiles.IndexesIn(area);
+        var first = Math.Max(0, (int)(area.Top / RowHeight));
+        var last = Math.Min(Items.Count - 1, (int)(area.Bottom / RowHeight));
+        return first > last ? [] : [.. Enumerable.Range(first, last - first + 1)];
+    }
+
+    public void Pick(IReadOnlyList<int> indexes) => SetSelectedItems(indexes.Select(i => Items[i]).ToList());
+    public void Pick(Func<Entry, bool> wanted) => SetSelectedItems(Items.Cast<Entry>().Where(wanted).ToList());
+
+    // 端の外まで引っ張られている間、離れているほど速く送る
+    public void ScrollToward(Point at)
+    {
+        var view = Viewport;
+        var sideways = Tiles is { Sideways: true };
+        var (place, low, high) = sideways ? (at.X, view.Left, view.Right) : (at.Y, view.Top, view.Bottom);
+        var over = place < low ? place - low : place > high ? place - high : 0;
+        if (over == 0) return;
+        ScrollTo(Offset + (Tiles is null ? Math.Sign(over) * Math.Ceiling(Math.Abs(over) / 40) : over / 2 + Math.Sign(over) * 8));
+        UpdateLayout();
+    }
 
     public object? TopItem
     {
@@ -180,12 +298,12 @@ public sealed class FileListView : ListView
 
     static int? Step(Key key, TilePanel tiles) => key switch
     {
-        Key.Left => -1,
-        Key.Right => 1,
-        Key.Up => -tiles.Columns,
-        Key.Down => tiles.Columns,
-        Key.PageUp => -tiles.Columns * tiles.PageRows,
-        Key.PageDown => tiles.Columns * tiles.PageRows,
+        Key.Left => tiles.Sideways ? -tiles.PerLine : -1,
+        Key.Right => tiles.Sideways ? tiles.PerLine : 1,
+        Key.Up => tiles.Sideways ? -1 : -tiles.PerLine,
+        Key.Down => tiles.Sideways ? 1 : tiles.PerLine,
+        Key.PageUp => -tiles.PerLine * tiles.PageLines,
+        Key.PageDown => tiles.PerLine * tiles.PageLines,
         Key.Home => int.MinValue,
         Key.End => int.MaxValue,
         _ => null,
@@ -197,8 +315,8 @@ public sealed class FileListView : ListView
             ? ItemContainerGenerator.IndexFromContainer(focused) : -1;
         if (from < 0) from = SelectedIndex;
         var to = from < 0 ? 0 : (int)Math.Clamp((long)from + step, 0, Items.Count - 1);
-        // 一番上の段で ↑ を押しても、横へは動かさない
-        if (step == -(Tiles?.Columns ?? 1) && step != -1 && from + step < 0) to = Math.Max(from, 0);
+        // 一番上の段で ↑(一覧表示では左端の列で ←)を押しても、先頭へは飛ばさない
+        if (step == -(Tiles?.PerLine ?? 1) && step != -1 && from + step < 0) to = Math.Max(from, 0);
 
         ScrollIntoView(Items[to]);
         UpdateLayout();
