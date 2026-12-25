@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' blob: 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'">
+<link rel="icon" href="data:,">
+<title>GLB Viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2d30; }
+  body { font: 13px/1.5 "Yu Gothic UI", "Segoe UI", sans-serif; color: #e4e4e2; user-select: none; }
+  body.light { background: #d9d9d6; color: #222; }
+  canvas { position: fixed; inset: 0; display: block; outline: none; }
+  #info, #keys { position: fixed; left: 14px; pointer-events: none; white-space: pre-line; }
+  #info { top: 10px; font-variant-numeric: tabular-nums; }
+  #keys { bottom: 10px; opacity: .65; }
+  #anim { position: fixed; right: 14px; bottom: 10px; display: flex; gap: 6px; }
+  #message { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; white-space: pre-line; font-size: 15px; pointer-events: none; }
+  #message button { pointer-events: auto; }
+  button, select { font: inherit; color: inherit; background: #3b3e42; border: 1px solid #5a5e63; padding: 3px 10px; max-width: 260px; }
+  .light button, .light select { background: #eee; border-color: #999; }
+  [hidden] { display: none !important; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./three/three.module.js", "three/addons/": "./three/addons/" } }
+</script>
+<div id="info"></div>
+<div id="keys">左ドラッグ 回転 / 右ドラッグ 移動 / ホイール 拡大
+F 全体表示　W ワイヤー　G グリッド　B 背景　H 文字を隠す　Space 再生・停止　F5 再読込　Esc 閉じる</div>
+<div id="anim" hidden><select id="clip" aria-label="アニメーション"></select><button id="play">停止</button></div>
+<div id="message"><span id="text">読み込み中</span><button id="open" hidden>ファイルを選ぶ</button></div>
+<input id="file" type="file" accept=".glb,.gltf" hidden>
+<script type="module" src="viewer.js"></script>
+</html>
