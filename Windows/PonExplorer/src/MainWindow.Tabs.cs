@@ -1,0 +1,210 @@
+using System.Collections.ObjectModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace PonExplorer;
+
+public partial class MainWindow
+{
+    const int ClosedLimit = 20;
+
+    readonly ObservableCollection<Tab> tabs = [];
+    readonly List<(Tab Tab, int Index)> closedTabs = [];
+    Tab tab = new("");
+    Tab? pressedTab;
+    bool draggingTab;
+
+    static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    void RestoreTabs(string? requested, Settings settings)
+    {
+        foreach (var folder in settings.Tabs.Where(f => !string.IsNullOrEmpty(f))) tabs.Add(new Tab(folder));
+        var active = tabs.ElementAtOrDefault(settings.ActiveTab) ?? tabs.FirstOrDefault();
+        if (requested is { Length: > 0 } && PathText.Normalize(requested, Environment.CurrentDirectory) is { Length: > 0 } asked)
+        {
+            active = tabs.FirstOrDefault(t => SamePath(t.Folder, asked));
+            if (active is null) tabs.Add(active = new Tab(asked));
+        }
+        if (active is null) tabs.Add(active = new Tab(Home));
+        TabStrip.SelectedItem = active;
+    }
+
+    // 読むのも監視するのも表に出ているタブだけ。裏のタブはディスクに触らない
+    async Task SwitchTo(Tab next)
+    {
+        if (next == tab) return;
+        tab.Selection = Selected.Select(e => e.FullPath).ToList();
+        tab.Offset = ListScroll?.VerticalOffset ?? 0;
+        loading.Cancel();
+        moving = null;
+
+        tab = next;
+        ShowMessage(null);
+        ShowLocation();
+        var cached = tab.Entries;
+        ShowEntries(cached ?? [], tab.Selection, tab.Offset);
+        if (cached is null)
+        {
+            tab.Entries = null;
+            EmptyView.Visibility = Visibility.Collapsed;
+        }
+        FileList.Focus();
+        await Reload();
+    }
+
+    void OpenTab(string folder, bool show, int? index = null)
+    {
+        var added = new Tab(folder);
+        tabs.Insert(index ?? tabs.IndexOf(tab) + 1, added);
+        if (show) TabStrip.SelectedItem = added;
+    }
+
+    void NewTab() => OpenTab(Home, true, tabs.Count);
+
+    void DuplicateTab(Tab source)
+    {
+        // Stack は列挙すると逆順になるので、2 回通して元の順へ戻す
+        var copy = new Tab(source.Folder) { Back = new(source.Back.Reverse()), Forward = new(source.Forward.Reverse()) };
+        tabs.Insert(tabs.IndexOf(source) + 1, copy);
+        TabStrip.SelectedItem = copy;
+    }
+
+    void CloseTab(Tab target)
+    {
+        var index = tabs.IndexOf(target);
+        if (index < 0) return;
+        if (tabs.Count == 1)
+        {
+            Close();
+            return;
+        }
+        if (target == tab) TabStrip.SelectedItem = tabs[index + 1 < tabs.Count ? index + 1 : index - 1];
+        tabs.RemoveAt(index);
+        target.Entries = null;
+        target.Extension = null;
+        closedTabs.Add((target, index));
+        if (closedTabs.Count > ClosedLimit) closedTabs.RemoveAt(0);
+    }
+
+    void ReopenTab()
+    {
+        if (closedTabs.Count == 0) return;
+        var (closed, index) = closedTabs[^1];
+        closedTabs.RemoveAt(closedTabs.Count - 1);
+        tabs.Insert(Math.Min(index, tabs.Count), closed);
+        TabStrip.SelectedItem = closed;
+    }
+
+    void StepTab(int step) => TabStrip.SelectedIndex = (TabStrip.SelectedIndex + step + tabs.Count) % tabs.Count;
+
+    void PickTab(int index)
+    {
+        if (index < tabs.Count) TabStrip.SelectedIndex = index;
+    }
+
+    // ブラウザと同じキー。Ctrl+9 は枚数に関係なく右端
+    Action? TabAction(ModifierKeys modifiers, Key key) => (modifiers, key) switch
+    {
+        (ModifierKeys.Control, Key.T) => NewTab,
+        (ModifierKeys.Control, Key.W) or (ModifierKeys.Control, Key.F4) => () => CloseTab(tab),
+        (ModifierKeys.Control | ModifierKeys.Shift, Key.T) => ReopenTab,
+        (ModifierKeys.Control, Key.Tab) or (ModifierKeys.Control, Key.PageDown) => () => StepTab(1),
+        (ModifierKeys.Control | ModifierKeys.Shift, Key.Tab) or (ModifierKeys.Control, Key.PageUp) => () => StepTab(-1),
+        (ModifierKeys.Control, >= Key.D1 and <= Key.D8) => () => PickTab(key - Key.D1),
+        (ModifierKeys.Control, Key.D9) => () => PickTab(tabs.Count - 1),
+        _ => null,
+    };
+
+    // 中ボタン: タブなら閉じ、フォルダなら裏で開く
+    bool MiddleClick(object source)
+    {
+        var folder = "";
+        switch ((source as FrameworkElement)?.DataContext)
+        {
+            case Tab target:
+                CloseTab(target);
+                return true;
+            case Entry { IsFolder: true } entry: folder = entry.FullPath; break;
+            case Place place: folder = place.FullPath; break;
+            case Crumb crumb: folder = crumb.FullPath; break;
+        }
+        if (folder.Length == 0) return false;
+        OpenTab(folder, false);
+        return true;
+    }
+
+    async void TabStrip_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (TabStrip.SelectedItem is Tab next) await SwitchTo(next);
+    }
+
+    void NewTab_Click(object sender, RoutedEventArgs e) => NewTab();
+    void CloseTab_Click(object sender, RoutedEventArgs e) => CloseTab((Tab)((FrameworkElement)sender).DataContext);
+    void DuplicateTab_Click(object sender, RoutedEventArgs e) => DuplicateTab((Tab)((FrameworkElement)sender).DataContext);
+
+    void CloseOtherTabs_Click(object sender, RoutedEventArgs e)
+    {
+        var keep = (Tab)((FrameworkElement)sender).DataContext;
+        TabStrip.SelectedItem = keep;
+        foreach (var other in tabs.Where(t => t != keep).ToList()) CloseTab(other);
+    }
+
+    void OpenSelectedInTab_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var folder in Selected.Where(x => x.IsFolder).Reverse().ToList()) OpenTab(folder.FullPath, false);
+    }
+
+    void OpenBookmarkInTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (pressedBookmark is not null) OpenTab(pressedBookmark.FullPath, false);
+    }
+
+    // ---- タブの並べ替え ----
+
+    void TabStrip_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (RowOf<ListBoxItem>(e.OriginalSource) is not { DataContext: Tab target } row || OnButton(e.OriginalSource, row)) return;
+        // ListBox に任せると、ドラッグで通り過ぎたタブまで次々に選ばれる
+        e.Handled = true;
+        TabStrip.SelectedItem = target;
+        pressedAt = e.GetPosition(this);
+        pressedTab = target;
+        TabStrip.CaptureMouse();
+    }
+
+    void TabStrip_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (pressedTab is null) return;
+        draggingTab |= Dragged(e);
+        if (draggingTab) MoveTab(pressedTab, e.GetPosition(TabStrip).X);
+    }
+
+    void MoveTab(Tab target, double x)
+    {
+        var from = tabs.IndexOf(target);
+        var to = Math.Clamp((int)(x / (TabStrip.ActualWidth / tabs.Count)), 0, tabs.Count - 1);
+        if (from >= 0 && from != to) tabs.Move(from, to);
+    }
+
+    void TabStrip_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => TabStrip.ReleaseMouseCapture();
+
+    void TabStrip_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (e.OriginalSource != TabStrip) return;
+        pressedTab = null;
+        draggingTab = false;
+    }
+
+    // 右クリックでは、メニューを出すだけでタブを切り替えない
+    void TabStrip_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    static bool OnButton(object source, DependencyObject limit)
+    {
+        for (var at = source as DependencyObject; at is Visual && at != limit; at = VisualTreeHelper.GetParent(at))
+            if (at is ButtonBase) return true;
+        return false;
+    }
+}
