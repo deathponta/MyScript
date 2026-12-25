@@ -89,7 +89,8 @@ sealed class EntryComparer(string column, bool descending) : IComparer<Entry>, S
     public int Compare(Entry? a, Entry? b)
     {
         if (a is null || b is null) return 0;
-        if (a.IsFolder != b.IsFolder) return a.IsFolder ? -1 : 1;
+        // 新しい順では、最新のファイルを一番上に出す
+        if (a.IsFolder != b.IsFolder) return a.IsFolder == (column == "Modified" && descending) ? 1 : -1;
         var order = column switch
         {
             "Modified" => a.ModifiedUtc.CompareTo(b.ModifiedUtc),

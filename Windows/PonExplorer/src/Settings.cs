@@ -7,6 +7,7 @@ namespace PonExplorer;
 public sealed class Settings
 {
     public List<string> Bookmarks { get; set; } = [];
+    public List<string> Recent { get; set; } = []; // 最近アクセスしたフォルダ。新しい順
     public double SidebarWidth { get; set; } = 230;
     public double Width { get; set; } = 1100;
     public double Height { get; set; } = 700;
@@ -14,6 +15,7 @@ public sealed class Settings
     public bool Thumbnails { get; set; }
     public bool Compact { get; set; }
     public bool DrivesClosed { get; set; }
+    public bool RecentClosed { get; set; }
     public double Hue { get; set; } = Palette.DefaultHue;
     public double Vividness { get; set; } = 1;
     public string? Color { get; set; } // "#RRGGBB"。あれば色合いと鮮やかさより優先する
@@ -76,6 +78,7 @@ static class SettingsStore
             var settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
             settings.Bookmarks ??= [];
             settings.Tabs ??= [];
+            settings.Recent ??= [];
             settings.PanelColor ??= settings.MainColor ?? settings.SidebarColor;
             settings.MainColor = settings.SidebarColor = null;
             settings.Stamp = stamp;

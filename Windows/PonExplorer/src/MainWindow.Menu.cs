@@ -179,26 +179,33 @@ public partial class MainWindow
         var at = byKey ? Corner(row) : Pointer();
         // つながらない共有フォルダを Windows に聞くと、返事が来るまで窓が固まる
         var marked = sender == BookmarkList;
-        var found = !marked || await Task.Run(() => Directory.Exists(place.FullPath));
+        var recent = sender == RecentList;
+        var found = !marked && !recent || await Task.Run(() => Directory.Exists(place.FullPath));
         await Dispatcher.Yield(DispatcherPriority.Input);
-        using var menu = PlaceMenu(place, marked, found);
+        using var menu = PlaceMenu(place, marked, found, recent);
         var id = menu.Track(at.X, at.Y);
         if (menu.Verb(id) is "open" or "explore") await GoToPlace(place);
         else if (menu.Verb(id) == "opennewwindow") OpenWindow(place.FullPath);
         else Run(menu, id, place.FullPath, at);
     }
 
-    ShellMenu PlaceMenu(Place place, bool marked, bool found)
+    ShellMenu PlaceMenu(Place place, bool marked, bool found, bool recent = false)
     {
         var menu = found ? ShellMenu.ForItems(Handle, [place.FullPath]) : ShellMenu.Empty(Handle);
-        // 「ブックマークから外す」のつもりで、フォルダ本体を消させない
-        if (marked) menu.Remove("delete", "cut");
+        // 一覧から外すつもりで、フォルダ本体を消させない
+        if (marked || recent) menu.Remove("delete", "cut");
         var own = new List<(string, Action?)>
         {
             ("新しいタブで開く", () => OpenTab(place.FullPath, false)),
             ("パスをコピー", () => CopyText(place.FullPath)),
         };
         if (marked) own.Add(("ブックマークから外す\tDelete", () => RemoveBookmark(place.FullPath)));
+        if (recent)
+        {
+            own.Add(("ブックマークに追加", () => AddBookmarks([place.FullPath], bookmarks.Count)));
+            own.Add(("この一覧から外す\tDelete", () => RemoveRecent(place.FullPath)));
+            own.Add(("最近アクセスしたフォルダを全部外す", () => RemoveRecent(null)));
+        }
         menu.Add([.. own]);
         return menu;
     }

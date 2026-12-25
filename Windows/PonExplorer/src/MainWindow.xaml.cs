@@ -73,6 +73,10 @@ public partial class MainWindow : Window
         ShowSort();
         ShowView(settings.Thumbnails ? ViewMode.Thumbnails : settings.Compact ? ViewMode.Compact : ViewMode.Details);
         DrivesToggle.IsChecked = !settings.DrivesClosed;
+        RecentToggle.IsChecked = !settings.RecentClosed;
+        RecentFolders.Changed += RecentChanged;
+        RecentFolders.Take(settings.Recent);
+        ShowRecent();
         TakeColors(settings);
 
         StateChanged += async (_, _) =>
@@ -119,6 +123,7 @@ public partial class MainWindow : Window
         tab.Folder = folder;
         ShowLocation();
         ShowEntries(loaded, select is null ? [] : [select], select is null ? 0 : null);
+        RecentFolders.Visit(folder);
         return true;
     }
 
@@ -342,7 +347,7 @@ public partial class MainWindow : Window
     void Header_Click(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is not GridViewColumnHeader { Tag: string column }) return;
-        sortDescending = column == sortColumn && !sortDescending;
+        sortDescending = column == sortColumn ? !sortDescending : column == "Modified"; // 更新日時は新しい順から始める
         sortColumn = column;
         ShowSort();
         if (hits is not null) SearchDeep(false); // 先頭の件数しか出していないので、全部から選び直す
@@ -904,6 +909,7 @@ public partial class MainWindow : Window
     void ShowPlaces()
     {
         BookmarkList.SelectedItem = BookmarkList.Items.Cast<Place>().FirstOrDefault(p => SamePath(p.FullPath, current));
+        RecentList.SelectedItem = RecentList.Items.Cast<Place>().FirstOrDefault(p => SamePath(p.FullPath, current));
         DriveList.SelectedItem = DriveList.Items.Cast<Place>().FirstOrDefault(p => SamePath(p.FullPath, current));
         var marked = BookmarkList.SelectedItem is not null;
         if (marked) StarButton.SetResourceReference(BackgroundProperty, "BoxMark");
@@ -1087,6 +1093,11 @@ public partial class MainWindow : Window
             e.Handled = true;
             RemoveBookmark(place.FullPath);
         }
+        else if (e.Key == Key.Delete && sender == RecentList)
+        {
+            e.Handled = true;
+            RemoveRecent(place.FullPath);
+        }
     }
 
     async Task GoToPlace(Place place)
@@ -1198,6 +1209,7 @@ public partial class MainWindow : Window
             var saved = SettingsStore.Load();
             settingsSeen = saved.Stamp;
             if (!saved.Bookmarks.SequenceEqual(bookmarks)) ShowBookmarks(saved.Bookmarks);
+            RecentFolders.Take(saved.Recent);
             if (!colorChanged) TakeColors(saved);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -1208,6 +1220,7 @@ public partial class MainWindow : Window
 
     void Window_Closing(object? sender, CancelEventArgs e)
     {
+        RecentFolders.Changed -= RecentChanged;
         watcher?.Dispose();
         renameTimer.Stop();
         loading.Cancel();
@@ -1223,6 +1236,8 @@ public partial class MainWindow : Window
             s.Thumbnails = mode == ViewMode.Thumbnails;
             s.Compact = mode == ViewMode.Compact;
             s.DrivesClosed = DrivesToggle.IsChecked != true;
+            s.RecentClosed = RecentToggle.IsChecked != true;
+            s.Recent = RecentFolders.Merge(s.Recent);
             // 一覧を出す前に閉じられた時は、前回のタブを残す
             if (tabs.Count > 0) (s.Tabs, s.ActiveTab) = (tabs.Select(t => t.Folder).ToList(), tabs.IndexOf(tab));
         });

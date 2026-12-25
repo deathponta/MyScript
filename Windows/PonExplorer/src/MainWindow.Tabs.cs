@@ -61,6 +61,8 @@ public partial class MainWindow
         }
         FileList.Focus();
         await Reload();
+        // 初めて読んだ時だけ数える。開いてあるタブの行き来では並べ替えない
+        if (cached is null && tab == next && next.Entries is not null) RecentFolders.Visit(next.Folder);
     }
 
     void OpenTab(string folder, bool show, int? index = null)
