@@ -33,7 +33,7 @@ const THUMB_W = 224, THUMB_H = 168;
 const THUMB_MAX_BYTES = 200 * 1024 * 1024; // これより大きいファイルは一覧に名前だけ出す
 const THUMB_CACHE_LIMIT = 3000;
 const thumbCamera = new THREE.PerspectiveCamera(40, THUMB_W / THUMB_H);
-const files = [];           // { id, name, path, size, key, button, visible, done, changed }。id は「フォルダ番号/ファイル名」
+const files = [];           // { id, name, path, size, key, button, visible, done, changed }。id は「フォルダ番号/そこからの相対パス」
 const waiting = new Set();  // 一覧で見えていて、サムネイルがまだ無い項目
 let listed, pendingStep = 0, current = '', shown = '', loading = null, thumbLoading = null;
 let model, grid, mixer, clips = [], clipIndex = 0, playing = false, wireframe = false, showGrid = true, dirty = true;
@@ -189,10 +189,10 @@ function show(gltf, keep) {
   showMessage('');
 }
 
-const nameOf = id => id.slice(id.indexOf('/') + 1);
+const nameOf = id => id.slice(id.lastIndexOf('/') + 1);
 
 async function load(id, signal) {
-  const folder = `model/${id.slice(0, id.indexOf('/'))}/`;
+  const folder = 'model/' + id.split('/').slice(0, -1).map(encodeURIComponent).join('/') + '/';
   const response = await fetch(folder + encodeURIComponent(nameOf(id)), { signal });
   if (!response.ok) throw new Error(response.status === 404 ? 'ファイルが見つからない' : 'ファイルを読み取れない');
   return loader.parseAsync(await response.arrayBuffer(), folder);
@@ -247,7 +247,8 @@ function markCurrent() {
 }
 
 async function listFiles() {
-  files.push(...await (await fetch('files')).json());
+  const reloaded = performance.getEntriesByType('navigation')[0].type === 'reload'; // F5 ではフォルダを探し直す
+  files.push(...await (await fetch(reloaded ? 'files?rescan' : 'files')).json());
   const observer = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
       target.file.visible = isIntersecting;
@@ -350,7 +351,8 @@ async function markChanged() {
 }
 chrome.webview.addEventListener('message', async ({ data: ids }) => {
   await markChanged().catch(console.error);
-  if (current && ids.some(id => !id || id.toLowerCase() === current.toLowerCase())) open(current, true);
+  const hit = ids.some(id => id ? id.toLowerCase() === current.toLowerCase() : files.find(f => f.id === current)?.changed);
+  if (current && hit) open(current, true);
   else makeThumbs();
 });
 
@@ -388,6 +390,8 @@ async function makeThumbs() {
   thumbLoading = null;
   if (waiting.size) makeThumbs();
 }
+
+const SEARCHING = 'フォルダから GLB を探している';
 
 // パスを知っているのはホスト側だけなので、ドロップしたファイルはホストに開かせる
 const openFiles = files => files.length && chrome.webview.postMessageWithAdditionalObjects('open', [...files]);
@@ -500,7 +504,11 @@ addEventListener('keydown', e => {
 });
 addEventListener('resize', resize);
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); openFiles(e.dataTransfer.files); });
+addEventListener('drop', e => {
+  e.preventDefault();
+  if ([...e.dataTransfer.items].some(i => i.webkitGetAsEntry()?.isDirectory)) toast(SEARCHING, 600000); // 見つかると画面が切り替わる
+  openFiles(e.dataTransfer.files);
+});
 view.onChange = () => { dirty = true; };
 let toastTimer;
 function toast(text, ms = 4000) {
@@ -522,10 +530,11 @@ renderer.setAnimationLoop(time => {
   if (dirty) { renderer.render(scene, camera); dirty = false; }
 });
 
-const id = new URLSearchParams(location.search).get('model');
+const query = new URLSearchParams(location.search), id = query.get('model');
 if (id) {
   document.body.classList.add('strip'); // 後から一覧が出ても表示がずれないよう場所を取っておく
   resize();
   open(id);
 }
-else showMessage('GLB をここにドロップ', true);
+else if (query.has('searching')) showMessage(SEARCHING);
+else showMessage(query.has('empty') ? `GLB が見つからない。\n${query.get('empty')}` : 'GLB かフォルダをここにドロップ', true);

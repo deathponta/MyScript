@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Enumeration;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -32,7 +33,9 @@ sealed class ViewerForm : Form
 
     string? modelPath;
     string[] folders = [];  // 読んでよいフォルダ。URL の model/<番号>/ がこの順番を指す
-    string[]? picked;       // まとめて渡されたファイル。null なら modelPath のフォルダを一覧にする
+    string[] droppedFolders = [];
+    CancellationTokenSource? searching;
+    string[]? picked;       // まとめて渡されたファイルと、渡されたフォルダの中のファイル。null なら modelPath のフォルダを一覧にする
     bool saveFailed;
     FileSystemWatcher[] watchers = [];
     readonly HashSet<string> changedIds = []; // 空文字は「どれが変わったか不明」
@@ -41,15 +44,14 @@ sealed class ViewerForm : Form
 
     public ViewerForm(string[] paths)
     {
-        Select(paths);
         Icon = new Icon(Resource("app.ico")!);
-        Text = modelPath is null ? "GLB Viewer" : Path.GetFileName(modelPath);
+        Text = paths.Length == 0 ? "GLB Viewer" : Path.GetFileName(paths[0]);
         BackColor = view.DefaultBackgroundColor;
         ClientSize = new Size(LogicalToDeviceUnits(1100), LogicalToDeviceUnits(760));
         MinimumSize = new Size(LogicalToDeviceUnits(480), LogicalToDeviceUnits(360));
         StartPosition = FormStartPosition.CenterScreen;
         Controls.Add(view);
-        Load += async (_, _) => await StartAsync();
+        Load += async (_, _) => await StartAsync(paths);
         FormClosed += (_, _) => { foreach (var w in watchers) w.Dispose(); changed.Stop(); };
         changed.Tick += (_, _) =>
         {
@@ -59,7 +61,7 @@ sealed class ViewerForm : Form
         };
     }
 
-    async Task StartAsync()
+    async Task StartAsync(string[] paths)
     {
         try
         {
@@ -91,7 +93,7 @@ sealed class ViewerForm : Form
         core.WindowCloseRequested += (_, _) => Close();
         core.NewWindowRequested += (_, e) => e.Handled = true;
 
-        core.WebMessageReceived += (_, e) =>
+        core.WebMessageReceived += async (_, e) =>
         {
             var message = JsonSerializer.Deserialize<JsonElement>(e.WebMessageAsJson);
             if (message.ValueKind == JsonValueKind.Object)
@@ -101,11 +103,10 @@ sealed class ViewerForm : Form
             }
             // ファイルを伴わないメッセージでは AdditionalObjects が null になる
             var paths = e.AdditionalObjects?.OfType<CoreWebView2File>().Select(f => f.Path).ToArray() ?? [];
-            if (paths.Length == 0) return;
-            Select(paths);
-            ShowModel();
+            if (paths.Length > 0) await OpenAsync(paths);
         };
-        ShowModel();
+        if (paths.Any(Directory.Exists)) core.Navigate(Origin + "index.html?searching"); // 探し終わるまでの表示
+        await OpenAsync(paths);
         view.Focus();
     }
 
@@ -122,17 +123,61 @@ sealed class ViewerForm : Form
         CoreWebView2Environment.SetLoaderDllFolderPath(CachePath);
     }
 
-    void Select(string[] paths)
+    // 落とされたフォルダは下の階層まで探すので、画面を止めないよう別スレッドで行う
+    async Task OpenAsync(string[] paths)
     {
-        var models = paths
+        searching?.Cancel();
+        var search = searching = new CancellationTokenSource();
+        (string[] Files, string[] Dropped) result = ([], []);
+        try
+        {
+            result = await Task.Run(() => Find(paths, search.Token));
+        }
+        catch (IOException)
+        {
+            // 探している間にドライブが外れた。下で「見つからない」と出す
+        }
+        if (search.IsCancellationRequested || IsDisposed) return; // 次の物が落とされた
+        var (files, dropped) = result;
+        droppedFolders = dropped;
+        picked = files.Length > 1 || dropped.Length > 0 ? files : null;
+        modelPath = files.FirstOrDefault() ?? paths.Except(dropped).FirstOrDefault();
+        folders = dropped.Concat((picked ?? (modelPath is null ? [] : [modelPath])).Where(f => !dropped.Any(d => IsUnder(d, f))).Select(FolderOf))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        ShowModel();
+    }
+
+    static (string[] Files, string[] Dropped) Find(string[] paths, CancellationToken cancel)
+    {
+        var dropped = paths.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var files = paths
             .Where(p => Path.GetExtension(p).ToLowerInvariant() is ".glb" or ".gltf" && File.Exists(p))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(Path.GetFileName, NameOrder).ThenBy(p => p, NameOrder)
-            .ToArray();
-        picked = models.Length > 1 ? models : null;
-        modelPath = models.FirstOrDefault() ?? paths.FirstOrDefault();
-        folders = (picked ?? (modelPath is null ? [] : [modelPath]))
-            .Select(FolderOf).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            .OrderBy(Path.GetFileName, NameOrder).ThenBy(p => p, NameOrder);
+        return (files.Concat(ModelsUnder(dropped, cancel)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), dropped);
+    }
+
+    static IEnumerable<string> ModelsUnder(string[] roots, CancellationToken cancel)
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        return roots.SelectMany(root => new FileSystemEnumerable<string>(root, (ref FileSystemEntry e) => e.ToFullPath(), options)
+            {
+                ShouldIncludePredicate = (ref FileSystemEntry e) => !e.IsDirectory && e.FileName.EndsWith(".glb", StringComparison.OrdinalIgnoreCase),
+                // リンク先が上の階層だと終わらなくなるので、リンクの中には入らない
+                ShouldRecursePredicate = (ref FileSystemEntry e) => !cancel.IsCancellationRequested
+                    && !e.FileName.Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)
+                    && ((e.Attributes & FileAttributes.ReparsePoint) == 0 || new DirectoryInfo(e.ToFullPath()).LinkTarget is null),
+            }
+            .OrderBy(FolderOf, NameOrder).ThenBy(Path.GetFileName, NameOrder));
+    }
+
+    static bool IsUnder(string folder, string path) =>
+        path.StartsWith(Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    // 「フォルダ番号/そこからの相対パス」
+    string IdOf(string path)
+    {
+        var index = Array.FindIndex(folders, f => IsUnder(f, path));
+        return index + "/" + Path.GetRelativePath(folders[index], path).Replace('\\', '/');
     }
 
     static string FolderOf(string path) => Path.GetDirectoryName(path) ?? path;
@@ -140,7 +185,9 @@ sealed class ViewerForm : Form
     void ShowModel()
     {
         Watch();
-        var query = modelPath is null ? "" : "?model=" + Uri.EscapeDataString("0/" + Path.GetFileName(modelPath));
+        var query = modelPath is not null ? "?model=" + Uri.EscapeDataString(IdOf(modelPath))
+            : droppedFolders.Length > 0 ? "?empty=" + Uri.EscapeDataString(droppedFolders[0])
+            : "";
         view.CoreWebView2.Navigate(Origin + "index.html" + query);
     }
 
@@ -149,22 +196,24 @@ sealed class ViewerForm : Form
         foreach (var old in watchers) old.Dispose();
         changed.Stop();
         changedIds.Clear();
-        watchers = folders.Select((folder, index) => WatchFolder(folder, index + "/")).OfType<FileSystemWatcher>().ToArray();
+        watchers = folders.Select(WatchFolder).OfType<FileSystemWatcher>().ToArray();
     }
 
-    FileSystemWatcher? WatchFolder(string folder, string idPrefix)
+    FileSystemWatcher? WatchFolder(string folder)
     {
         try
         {
             var watcher = new FileSystemWatcher(folder)
             {
                 Filters = { "*.glb", "*.gltf" },
+                IncludeSubdirectories = droppedFolders.Contains(folder),
+                InternalBufferSize = 64 * 1024,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
                 SynchronizingObject = this,
             };
-            watcher.Changed += (_, e) => NoteChange(idPrefix + e.Name);
-            watcher.Created += (_, e) => NoteChange(idPrefix + e.Name);
-            watcher.Renamed += (_, e) => NoteChange(idPrefix + e.Name); // 別名で書いてから置き換えるソフトもある
+            watcher.Changed += (_, e) => NoteChange(IdOf(e.FullPath));
+            watcher.Created += (_, e) => NoteChange(IdOf(e.FullPath));
+            watcher.Renamed += (_, e) => NoteChange(IdOf(e.FullPath)); // 別名で書いてから置き換えるソフトもある
             watcher.Error += (_, _) => NoteChange("");   // 変更が多すぎて取りこぼした時
             watcher.EnableRaisingEvents = true;
             return watcher;
@@ -203,7 +252,7 @@ sealed class ViewerForm : Form
         var name = Uri.UnescapeDataString(new Uri(uri).AbsolutePath).TrimStart('/');
         try
         {
-            var body = name == "files" ? await Task.Run(ListModels)
+            var body = name == "files" ? await Task.Run(() => ListModels(new Uri(uri).Query == "?rescan"))
                 : name == "settings" ? (File.Exists(SettingsPath) ? File.OpenRead(SettingsPath) : null)
                 : name.StartsWith(ModelPrefix, StringComparison.Ordinal) ? OpenModelFile(name[ModelPrefix.Length..])
                 : Resource(name);
@@ -218,15 +267,21 @@ sealed class ViewerForm : Form
     }
 
     // key はサムネイルのキャッシュ用。ファイルが更新されると変わる
-    MemoryStream ListModels()
+    MemoryStream ListModels(bool rescan)
     {
+        if (rescan && droppedFolders is { Length: > 0 } dropped)
+        {
+            var kept = picked!.Where(f => !dropped.Any(d => IsUnder(d, f)));
+            var latest = kept.Concat(ModelsUnder(dropped, default)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (droppedFolders == dropped) picked = latest;
+        }
         IEnumerable<FileInfo> found = picked is not null ? picked.Select(p => new FileInfo(p)).Where(f => f.Exists)
             : folders.Length == 0 ? []
             : new DirectoryInfo(folders[0]).EnumerateFiles("*.glb").OrderBy(f => f.Name, NameOrder);
         var files = found
             .Select(f => new
             {
-                id = Array.FindIndex(folders, d => d.Equals(f.DirectoryName, StringComparison.OrdinalIgnoreCase)) + "/" + f.Name,
+                id = IdOf(f.FullName),
                 name = f.Name,
                 path = f.FullName,
                 size = f.Length,
@@ -241,10 +296,8 @@ sealed class ViewerForm : Form
     {
         var slash = id.IndexOf('/');
         if (slash < 0 || !int.TryParse(id.AsSpan(0, slash), NumberStyles.None, null, out var index) || index >= folders.Length) return null;
-        var root = Path.TrimEndingDirectorySeparator(folders[index]);
-        var full = Path.GetFullPath(Path.Combine(root, id[(slash + 1)..]));
-        var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return null;
+        var full = Path.GetFullPath(Path.Combine(folders[index], id[(slash + 1)..]));
+        if (!IsUnder(folders[index], full) || !File.Exists(full)) return null;
         return new ModelStream(full);
     }
 
