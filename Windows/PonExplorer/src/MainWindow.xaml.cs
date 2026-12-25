@@ -43,6 +43,8 @@ public partial class MainWindow : Window
     ListCollectionView? view;
     string sortColumn = "Name";
     bool sortDescending;
+    bool thumbnails;
+    DateTime settingsSeen;
     bool updatingFilter;
     CancellationTokenSource? moving; // 移動のための読み込み。終わったら null
     Point pressedAt;
@@ -59,12 +61,15 @@ public partial class MainWindow : Window
         TabStrip.ItemsSource = tabs;
 
         var settings = SettingsStore.Load();
+        settingsSeen = settings.Stamp;
         Width = Math.Clamp(settings.Width, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width));
         Height = Math.Clamp(settings.Height, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
         if (settings.Maximized) WindowState = WindowState.Maximized;
         SidebarColumn.Width = new GridLength(Math.Clamp(settings.SidebarWidth, SidebarColumn.MinWidth, SidebarColumn.MaxWidth));
         ShowBookmarks(settings.Bookmarks);
         ShowSort();
+        ShowView(settings.Thumbnails);
+        ShowColor(settings.Hue, settings.Vividness);
 
         reloadTimer.Tick += async (_, _) =>
         {
@@ -242,15 +247,7 @@ public partial class MainWindow : Window
 
     IEnumerable<Entry> Selected => FileList.SelectedItems.Cast<Entry>();
 
-    ScrollViewer? ListScroll => FindScroll(FileList);
-
-    static ScrollViewer? FindScroll(DependencyObject at)
-    {
-        if (at is ScrollViewer found) return found;
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++)
-            if (FindScroll(VisualTreeHelper.GetChild(at, i)) is { } inner) return inner;
-        return null;
-    }
+    ScrollViewer? ListScroll => FileList.Scroll;
 
     // offset が null なら、選んだ行が見える所まで送る
     void ShowEntries(List<Entry> next, IReadOnlyCollection<string> select, double? offset)
@@ -341,6 +338,43 @@ public partial class MainWindow : Window
             header.Content = (string)header.Tag == sortColumn ? $"{title} {(sortDescending ? "▼" : "▲")}" : title;
         }
     }
+
+    // ---- リストとサムネイルの切り替え ----
+
+    void ShowView(bool asThumbnails)
+    {
+        thumbnails = asThumbnails;
+        ListButton.IsChecked = !thumbnails;
+        ThumbnailButton.IsChecked = thumbnails;
+        FileList.View = thumbnails ? null : ListColumns;
+        FileList.ItemContainerStyle = (Style)FindResource(thumbnails ? "TileItem" : "FileItem");
+        if (thumbnails)
+        {
+            FileList.ItemTemplate = (DataTemplate)FindResource("Tile");
+            FileList.ItemsPanel = (ItemsPanelTemplate)FindResource("Tiles");
+        }
+        else
+        {
+            FileList.ClearValue(ItemsControl.ItemTemplateProperty);
+            FileList.ClearValue(ItemsControl.ItemsPanelProperty);
+        }
+    }
+
+    void SwitchView(bool asThumbnails)
+    {
+        if (asThumbnails != thumbnails)
+        {
+            var keep = FileList.SelectedItem ?? FileList.TopItem;
+            ShowView(asThumbnails);
+            foreach (var other in tabs) other.Offset = 0; // 行数と画素数で単位が違うので持ち越せない
+            FileList.UpdateLayout();
+            if (keep is not null) FileList.ScrollIntoView(keep);
+        }
+        FileList.Focus();
+    }
+
+    void ListButton_Click(object sender, RoutedEventArgs e) => SwitchView(false);
+    void ThumbnailButton_Click(object sender, RoutedEventArgs e) => SwitchView(true);
 
     // ---- 開く・コピー ----
 
@@ -606,7 +640,12 @@ public partial class MainWindow : Window
 
     Settings? UpdateSettings(Action<Settings> change)
     {
-        try { return SettingsStore.Update(change); }
+        try
+        {
+            var settings = SettingsStore.Update(change);
+            settingsSeen = settings.Stamp;
+            return settings;
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             ShowMessage($"設定を保存できない: {e.Message}");
@@ -756,14 +795,16 @@ public partial class MainWindow : Window
         await (e.ChangedButton == MouseButton.XButton1 ? GoBack() : GoForward());
     }
 
-    // 別の窓で変えたブックマークを取り込む
+    // 別の窓で変えたブックマークと色を取り込む
     void Window_Activated(object? sender, EventArgs e)
     {
         try
         {
-            if (!SettingsStore.ChangedElsewhere()) return;
-            var saved = SettingsStore.Load().Bookmarks;
-            if (!saved.SequenceEqual(bookmarks)) ShowBookmarks(saved);
+            if (SettingsStore.Stamp == settingsSeen) return;
+            var saved = SettingsStore.Load();
+            settingsSeen = saved.Stamp;
+            if (!saved.Bookmarks.SequenceEqual(bookmarks)) ShowBookmarks(saved.Bookmarks);
+            if (!colorChanged && (saved.Hue, saved.Vividness) != (hue, vividness)) ShowColor(saved.Hue, saved.Vividness);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -775,12 +816,14 @@ public partial class MainWindow : Window
     {
         watcher?.Dispose();
         loading.Cancel();
+        SaveColor();
         var bounds = WindowState == WindowState.Normal ? new Rect(0, 0, Width, Height) : RestoreBounds;
         UpdateSettings(s =>
         {
             s.SidebarWidth = SidebarColumn.ActualWidth;
             if (!bounds.IsEmpty) (s.Width, s.Height) = (bounds.Width, bounds.Height);
             s.Maximized = WindowState == WindowState.Maximized;
+            s.Thumbnails = thumbnails;
             // 一覧を出す前に閉じられた時は、前回のタブを残す
             if (tabs.Count > 0) (s.Tabs, s.ActiveTab) = (tabs.Select(t => t.Folder).ToList(), tabs.IndexOf(tab));
         });

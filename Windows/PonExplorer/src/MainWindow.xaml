@@ -4,13 +4,13 @@
         xmlns:local="clr-namespace:PonExplorer"
         Title="PonExplorer" MinWidth="720" MinHeight="400"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource Soda}" Foreground="{StaticResource Ink}"
+        Background="{DynamicResource Soda}" Foreground="{DynamicResource Ink}"
         FontFamily="{StaticResource Round}" FontSize="14" FontWeight="Medium"
         UseLayoutRounding="True"
         PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseDown="Window_PreviewMouseDown"
         Activated="Window_Activated" Closing="Window_Closing">
   <DockPanel>
-  <Border DockPanel.Dock="Top" Background="{StaticResource SodaShade}" Padding="12,7,12,0">
+  <Border DockPanel.Dock="Top" Background="{DynamicResource SodaShade}" Padding="12,7,12,0">
     <!-- + は最後のタブのすぐ右に付く。幅はタブ側の右余白で確保する -->
     <Grid HorizontalAlignment="Left">
       <ListBox x:Name="TabStrip" Margin="0,0,42,0" Style="{StaticResource TabStrip}" AutomationProperties.Name="タブ"
@@ -85,10 +85,31 @@
         <TextBlock Text="フィルタ" VerticalAlignment="Center" Margin="0,0,8,0"/>
         <ComboBox x:Name="FilterBox" Width="160" Height="38" SelectionChanged="FilterBox_SelectionChanged"
                   AutomationProperties.Name="拡張子フィルタ" ToolTip="選んだ拡張子のファイルだけを表示"/>
+        <Button x:Name="SettingsButton" Style="{StaticResource ToolButton}" Margin="8,0,0,0" Click="SettingsButton_Click"
+                ToolTip="設定" AutomationProperties.Name="設定">
+          <Path Style="{StaticResource Glyph}" Data="M9,4 A5,5 0 1 1 8.99,4 Z M9,4 V1.4 M9,14 V16.6 M4,9 H1.4 M14,9 H16.6 M5.5,5.5 L3.6,3.6 M12.5,5.5 L14.4,3.6 M5.5,12.5 L3.6,14.4 M12.5,12.5 L14.4,14.4"/>
+        </Button>
+        <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom" VerticalOffset="6"
+               StaysOpen="False" AllowsTransparency="True" Opened="SettingsPopup_Opened" Closed="SettingsPopup_Closed">
+          <Border x:Name="SettingsPanel" Width="312" CornerRadius="18" Padding="18,14,18,18" Background="{StaticResource Ice}"
+                  BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5" KeyDown="SettingsPanel_KeyDown">
+            <StackPanel>
+              <TextBlock Text="UI の色" FontWeight="Bold" Margin="0,0,0,8"/>
+              <ListBox x:Name="PresetList" Style="{StaticResource Swatches}" SelectionChanged="PresetList_SelectionChanged"
+                       AutomationProperties.Name="色の見本"/>
+              <TextBlock Text="色合い" Margin="0,12,0,4"/>
+              <Slider x:Name="HueSlider" Style="{StaticResource ColorSlider}" Maximum="360" SmallChange="2" LargeChange="15"
+                      ValueChanged="ColorSlider_ValueChanged" AutomationProperties.Name="色合い"/>
+              <TextBlock Text="鮮やかさ" Margin="0,10,0,4"/>
+              <Slider x:Name="VividnessSlider" Style="{StaticResource ColorSlider}" Maximum="{x:Static local:Palette.MaxVividness}"
+                      SmallChange="0.05" LargeChange="0.2" ValueChanged="ColorSlider_ValueChanged" AutomationProperties.Name="鮮やかさ"/>
+            </StackPanel>
+          </Border>
+        </Popup>
       </StackPanel>
 
       <Border x:Name="AddressBar" Height="38" CornerRadius="19" Background="{StaticResource Ice}"
-              BorderBrush="{StaticResource SodaDeep}" BorderThickness="1.5" Cursor="IBeam"
+              BorderBrush="{DynamicResource SodaDeep}" BorderThickness="1.5" Cursor="IBeam"
               MouseLeftButtonDown="AddressBar_MouseLeftButtonDown">
         <Border.ContextMenu>
           <ContextMenu>
@@ -132,7 +153,7 @@
                   <DataTemplate>
                     <StackPanel Orientation="Horizontal">
                       <Button Style="{StaticResource Crumb}" Content="{Binding Name}" Cursor="Hand" Click="Crumb_Click"/>
-                      <Path Data="M0,0 L4,4 L0,8" Stroke="{StaticResource SodaDeep}" StrokeThickness="2" VerticalAlignment="Center"
+                      <Path Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource SodaDeep}" StrokeThickness="2" VerticalAlignment="Center"
                             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="2,0"/>
                     </StackPanel>
                   </DataTemplate>
@@ -140,7 +161,7 @@
               </ItemsControl>
             </ScrollViewer>
             <TextBox x:Name="AddressBox" Visibility="Collapsed" Margin="14,0,4,0" VerticalContentAlignment="Center"
-                     BorderThickness="0" Background="{StaticResource Ice}" Foreground="{StaticResource Ink}"
+                     BorderThickness="0" Background="{StaticResource Ice}" Foreground="{DynamicResource Ink}"
                      SelectionBrush="{StaticResource Cherry}" AutomationProperties.Name="アドレス"
                      PreviewKeyDown="AddressBox_PreviewKeyDown" LostFocus="AddressBox_LostFocus"/>
           </Grid>
@@ -184,7 +205,7 @@
             </ListBox.ContextMenu>
           </ListBox>
           <TextBlock x:Name="BookmarkHint" Grid.Row="1" IsHitTestVisible="False" TextWrapping="Wrap" Margin="8,4"
-                     Foreground="{StaticResource InkSoft}" Text="フォルダをここへドラッグするか、アドレスバーの星を押すと並ぶ。"/>
+                     Foreground="{DynamicResource InkSoft}" Text="フォルダをここへドラッグするか、アドレスバーの星を押すと並ぶ。"/>
           <TextBlock Grid.Row="2" Text="ドライブ" FontWeight="Bold" Margin="8,12,0,6"/>
           <ListBox x:Name="DriveList" Grid.Row="3" Style="{StaticResource SideList}" AutomationProperties.Name="ドライブ"
                    PreviewMouseLeftButtonUp="Side_PreviewMouseLeftButtonUp" PreviewMouseRightButtonDown="Side_PreviewMouseRightButtonDown"
@@ -196,7 +217,7 @@
         <GridSplitter.Template>
           <ControlTemplate TargetType="GridSplitter">
             <Grid Background="Transparent">
-              <Rectangle x:Name="Grip" Width="4" Height="44" RadiusX="2" RadiusY="2" Fill="{StaticResource SodaDeep}"/>
+              <Rectangle x:Name="Grip" Width="4" Height="44" RadiusX="2" RadiusY="2" Fill="{DynamicResource SodaDeep}"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -209,8 +230,8 @@
 
       <Border Grid.Column="2" CornerRadius="18" Background="{StaticResource Ice}" Padding="8,6,4,8">
         <Grid>
-          <ListView x:Name="FileList" BorderThickness="0" Background="Transparent" Foreground="{StaticResource Ink}"
-                    SelectionMode="Extended" TextSearch.TextPath="Name" ItemContainerStyle="{StaticResource FileItem}"
+          <local:FileListView x:Name="FileList" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}"
+                    SelectionMode="Extended" TextSearch.TextPath="Name"
                     AutomationProperties.Name="ファイル一覧" SizeChanged="FileList_SizeChanged"
                     GridViewColumnHeader.Click="Header_Click" MouseDoubleClick="FileList_MouseDoubleClick"
                     SelectionChanged="FileList_SelectionChanged" KeyDown="FileList_KeyDown"
@@ -226,7 +247,7 @@
               </ContextMenu>
             </ListView.ContextMenu>
             <ListView.View>
-              <GridView AllowsColumnReorder="False">
+              <GridView x:Name="ListColumns" AllowsColumnReorder="False">
                 <GridViewColumn x:Name="NameColumn" Width="380">
                   <GridViewColumnHeader Tag="Name"/>
                   <GridViewColumn.CellTemplate>
@@ -242,7 +263,7 @@
                   <GridViewColumnHeader Tag="Modified"/>
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
-                      <TextBlock Text="{Binding ModifiedText}" Foreground="{StaticResource InkSoft}" Margin="2,0"/>
+                      <TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource InkSoft}" Margin="2,0"/>
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
@@ -250,7 +271,7 @@
                   <GridViewColumnHeader Tag="Type"/>
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
-                      <TextBlock Text="{Binding TypeText}" Foreground="{StaticResource InkSoft}" TextTrimming="CharacterEllipsis" Margin="2,0"/>
+                      <TextBlock Text="{Binding TypeText}" Foreground="{DynamicResource InkSoft}" TextTrimming="CharacterEllipsis" Margin="2,0"/>
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
@@ -258,22 +279,34 @@
                   <GridViewColumnHeader Tag="Size"/>
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
-                      <TextBlock Text="{Binding SizeText}" Foreground="{StaticResource InkSoft}" Margin="2,0"/>
+                      <TextBlock Text="{Binding SizeText}" Foreground="{DynamicResource InkSoft}" Margin="2,0"/>
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
               </GridView>
             </ListView.View>
-          </ListView>
+          </local:FileListView>
           <StackPanel x:Name="EmptyView" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
             <Image x:Name="EmptyIcon" Width="96" Height="96" Opacity="0.6"/>
-            <TextBlock Text="空のフォルダ" Foreground="{StaticResource InkSoft}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+            <TextBlock Text="空のフォルダ" Foreground="{DynamicResource InkSoft}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
           </StackPanel>
         </Grid>
       </Border>
     </Grid>
 
-    <TextBlock x:Name="StatusText" Grid.Row="3" Margin="10,8,0,0" FontSize="13"/>
+    <DockPanel Grid.Row="3" Margin="10,6,0,0">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <RadioButton x:Name="ListButton" Style="{StaticResource ViewButton}" Click="ListButton_Click" ToolTip="リスト表示"
+                     AutomationProperties.Name="リスト表示">
+          <Path Style="{StaticResource Glyph}" Width="16" Height="14" StrokeThickness="2" Data="M1,2 H1.1 M5,2 H15 M1,7 H1.1 M5,7 H15 M1,12 H1.1 M5,12 H15"/>
+        </RadioButton>
+        <RadioButton x:Name="ThumbnailButton" Style="{StaticResource ViewButton}" Click="ThumbnailButton_Click" ToolTip="サムネイル表示"
+                     AutomationProperties.Name="サムネイル表示">
+          <Path Style="{StaticResource Glyph}" Width="16" Height="14" StrokeThickness="2" Data="M1,1 H6 V5 H1 Z M10,1 H15 V5 H10 Z M1,9 H6 V13 H1 Z M10,9 H15 V13 H10 Z"/>
+        </RadioButton>
+      </StackPanel>
+      <TextBlock x:Name="StatusText" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
   </Grid>
   </DockPanel>
 </Window>

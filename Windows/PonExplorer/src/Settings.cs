@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PonExplorer;
 
@@ -10,8 +11,15 @@ public sealed class Settings
     public double Width { get; set; } = 1100;
     public double Height { get; set; } = 700;
     public bool Maximized { get; set; }
+    public bool Thumbnails { get; set; }
+    public double Hue { get; set; } = Palette.DefaultHue;
+    public double Vividness { get; set; } = 1;
     public List<string> Tabs { get; set; } = [];
     public int ActiveTab { get; set; }
+
+    // 読み書きした時点のファイルの日時。他の窓が書き換えたかを見分ける
+    [JsonIgnore]
+    public DateTime Stamp { get; set; }
 }
 
 static class SettingsStore
@@ -23,9 +31,7 @@ static class SettingsStore
 
     static string FilePath => Path.Combine(Folder, "local.settings");
 
-    static DateTime seen;
-
-    public static bool ChangedElsewhere() => File.GetLastWriteTimeUtc(FilePath) != seen;
+    public static DateTime Stamp => File.GetLastWriteTimeUtc(FilePath);
 
     public static Settings Load()
     {
@@ -46,19 +52,20 @@ static class SettingsStore
         var temp = FilePath + ".tmp";
         File.WriteAllText(temp, after);
         File.Move(temp, FilePath, true);
-        seen = File.GetLastWriteTimeUtc(FilePath);
+        settings.Stamp = Stamp;
         return settings;
     }
 
     static Settings Read()
     {
-        seen = File.GetLastWriteTimeUtc(FilePath);
-        if (!File.Exists(FilePath)) return new Settings();
+        var stamp = Stamp;
+        if (!File.Exists(FilePath)) return new Settings { Stamp = stamp };
         try
         {
             var settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
             settings.Bookmarks ??= [];
             settings.Tabs ??= [];
+            settings.Stamp = stamp;
             return settings;
         }
         catch (JsonException)
