@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 
 namespace PonExplorer;
@@ -10,12 +12,14 @@ namespace PonExplorer;
 public partial class MainWindow
 {
     const int ClosedLimit = 20;
+    const double TearDistance = 30; // タブ列からこれだけ離れたら、並べ替えではなく引き出しと見なす
 
     readonly ObservableCollection<Tab> tabs = [];
     readonly List<(Tab Tab, int Index)> closedTabs = [];
     Tab tab = new("");
     Tab? pressedTab;
     bool draggingTab;
+    bool tearingTab;
 
     static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
@@ -81,12 +85,18 @@ public partial class MainWindow
             Close();
             return;
         }
-        if (target == tab) TabStrip.SelectedItem = tabs[index + 1 < tabs.Count ? index + 1 : index - 1];
-        tabs.RemoveAt(index);
+        RemoveTab(target);
         target.Entries = null;
         target.Extension = null;
         closedTabs.Add((target, index));
         if (closedTabs.Count > ClosedLimit) closedTabs.RemoveAt(0);
+    }
+
+    void RemoveTab(Tab target)
+    {
+        var index = tabs.IndexOf(target);
+        if (target == tab) TabStrip.SelectedItem = tabs[index + 1 < tabs.Count ? index + 1 : index - 1];
+        tabs.RemoveAt(index);
     }
 
     void ReopenTab()
@@ -162,7 +172,7 @@ public partial class MainWindow
         if (pressedBookmark is not null) OpenTab(pressedBookmark.FullPath, false);
     }
 
-    // ---- タブの並べ替え ----
+    // ---- タブの並べ替えと引き出し ----
 
     void TabStrip_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -179,8 +189,57 @@ public partial class MainWindow
     {
         if (pressedTab is null) return;
         draggingTab |= Dragged(e);
-        if (draggingTab) MoveTab(pressedTab, e.GetPosition(TabStrip).X);
+        if (!draggingTab) return;
+        var at = e.GetPosition(TabBar);
+        tearingTab = IsOutside(at);
+        ShowGhost(at);
+        if (!tearingTab) MoveTab(pressedTab, e.GetPosition(TabStrip).X);
     }
+
+    // 1 枚しか無い窓から引き出しても、同じ窓が出来るだけなので何もしない
+    bool IsOutside(Point at) => tabs.Count > 1
+        && (at.Y < -TearDistance || at.Y > TabBar.ActualHeight + TearDistance || at.X < -TearDistance || at.X > TabBar.ActualWidth + TearDistance);
+
+    void ShowGhost(Point at)
+    {
+        TabGhost.DataContext = pressedTab;
+        TabGhost.HorizontalOffset = at.X + 14;
+        TabGhost.VerticalOffset = at.Y + 14;
+        TabGhost.IsOpen = tearingTab;
+    }
+
+    // 履歴、フィルタ、選択、スクロール位置はタブが持っているので、そのまま新しい窓へ移る
+    MainWindow TearOff(Tab target, Point screen)
+    {
+        RemoveTab(target);
+        var size = WindowState == WindowState.Normal ? new Size(Width, Height) : RestoreBounds.Size;
+        var window = new MainWindow(null, target)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            WindowState = WindowState.Normal,
+            Width = size.Width,
+            Height = size.Height,
+            ShowActivated = ShowActivated,
+        };
+        window.SidebarColumn.Width = new GridLength(SidebarColumn.ActualWidth);
+        (window.sortColumn, window.sortDescending) = (sortColumn, sortDescending);
+        window.ShowSort();
+        window.ShowView(thumbnails);
+        // 倍率の違うモニターへ落としてもずれないよう、画素の座標で置く。タブがポインターの真下に来る
+        window.SourceInitialized += (_, _) =>
+        {
+            var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            SetWindowPos(new WindowInteropHelper(window).Handle, IntPtr.Zero,
+                (int)(screen.X - 90 * scale), (int)(screen.Y - 50 * scale), 0, 0, NoSize | NoZOrder | NoActivate);
+        };
+        window.Show();
+        return window;
+    }
+
+    const uint NoSize = 0x1, NoZOrder = 0x4, NoActivate = 0x10;
+
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
     void MoveTab(Tab target, double x)
     {
@@ -189,13 +248,21 @@ public partial class MainWindow
         if (from >= 0 && from != to) tabs.Move(from, to);
     }
 
-    void TabStrip_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => TabStrip.ReleaseMouseCapture();
+    void TabStrip_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        var torn = tearingTab ? pressedTab : null;
+        var screen = TabBar.PointToScreen(e.GetPosition(TabBar));
+        TabStrip.ReleaseMouseCapture();
+        if (torn is not null && tabs.Contains(torn)) TearOff(torn, screen);
+    }
 
     void TabStrip_LostMouseCapture(object sender, MouseEventArgs e)
     {
         if (e.OriginalSource != TabStrip) return;
         pressedTab = null;
         draggingTab = false;
+        tearingTab = false;
+        TabGhost.IsOpen = false;
     }
 
     // 右クリックでは、メニューを出すだけでタブを切り替えない

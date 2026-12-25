@@ -10,7 +10,7 @@
         PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseDown="Window_PreviewMouseDown"
         Activated="Window_Activated" Closing="Window_Closing">
   <DockPanel>
-  <Border DockPanel.Dock="Top" Background="{DynamicResource SodaShade}" Padding="12,7,12,0">
+  <Border x:Name="TabBar" DockPanel.Dock="Top" Background="{DynamicResource SodaShade}" Padding="12,7,12,0">
     <!-- + は最後のタブのすぐ右に付く。幅はタブ側の右余白で確保する -->
     <Grid HorizontalAlignment="Left">
       <ListBox x:Name="TabStrip" Margin="0,0,42,0" Style="{StaticResource TabStrip}" AutomationProperties.Name="タブ"
@@ -53,6 +53,18 @@
               Click="NewTab_Click" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ">
         <Path Style="{StaticResource Glyph}" Width="14" Height="14" Data="M7,1 V13 M1,7 H13"/>
       </Button>
+      <!-- タブを外へ引き出している間、ポインターに付いて動く札 -->
+      <Popup x:Name="TabGhost" Placement="Relative" PlacementTarget="{Binding ElementName=TabBar}" AllowsTransparency="True" IsHitTestVisible="False">
+        <Border CornerRadius="13" Padding="12,8" Background="{DynamicResource Soda}" BorderBrush="{StaticResource Cherry}" BorderThickness="2">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <Image Width="20" Height="20" Margin="0,0,7,0" Source="{x:Static local:Icons.Folder}"/>
+              <TextBlock Text="{Binding Name}" MaxWidth="200" TextTrimming="CharacterEllipsis" FontWeight="Bold" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Text="離すと新しいウィンドウで開く" FontSize="12" Margin="0,3,0,0"/>
+          </StackPanel>
+        </Border>
+      </Popup>
     </Grid>
   </Border>
   <Grid Margin="12,10,12,8">

@@ -54,7 +54,8 @@ public partial class MainWindow : Window
 
     string current => tab.Folder;
 
-    public MainWindow(string? startFolder)
+    // torn は、別の窓から引き出されたタブ。渡された時は前回のタブを復元しない
+    public MainWindow(string? startFolder, Tab? torn = null)
     {
         InitializeComponent();
         EmptyIcon.Source = Icons.Folder;
@@ -90,7 +91,12 @@ public partial class MainWindow : Window
         };
         Loaded += async (_, _) =>
         {
-            RestoreTabs(startFolder, settings);
+            if (torn is null) RestoreTabs(startFolder, settings);
+            else
+            {
+                tabs.Add(torn);
+                TabStrip.SelectedItem = torn;
+            }
             await ShowDrives();
         };
     }
@@ -767,6 +773,12 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             tabAction();
+            return;
+        }
+        if (key == Key.Escape && pressedTab is not null)
+        {
+            e.Handled = true;
+            TabStrip.ReleaseMouseCapture(); // ドラッグの取り消し
             return;
         }
         Func<Task>? action = (Keyboard.Modifiers, key) switch
