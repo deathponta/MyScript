@@ -24,11 +24,19 @@ sealed class ViewerForm : Form
     const string Origin = "https://glbviewer.invalid/";
     const string ModelPrefix = "model/";
 
+    // 書き込みは exe のフォルダの中だけにする
+    static readonly string CachePath = Path.Combine(AppContext.BaseDirectory, "local.cache");
+    static readonly string SettingsPath = Path.Combine(AppContext.BaseDirectory, "local.settings");
+    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
     static readonly StringComparer NameOrder = StringComparer.Create(CultureInfo.CurrentCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
 
     string? modelPath;
     string[] folders = [];  // 読んでよいフォルダ。URL の model/<番号>/ がこの順番を指す
     string[]? picked;       // まとめて渡されたファイル。null なら modelPath のフォルダを一覧にする
+    bool saveFailed;
+    FileSystemWatcher[] watchers = [];
+    readonly HashSet<string> changedIds = []; // 空文字は「どれが変わったか不明」
+    readonly System.Windows.Forms.Timer changed = new() { Interval = 500 }; // 書き込みが 0.5 秒止まったら一覧へ知らせる
     readonly WebView2 view = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(0x2b, 0x2d, 0x30) };
 
     public ViewerForm(string[] paths)
@@ -42,14 +50,21 @@ sealed class ViewerForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         Controls.Add(view);
         Load += async (_, _) => await StartAsync();
+        FormClosed += (_, _) => { foreach (var w in watchers) w.Dispose(); changed.Stop(); };
+        changed.Tick += (_, _) =>
+        {
+            changed.Stop();
+            view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(changedIds));
+            changedIds.Clear();
+        };
     }
 
     async Task StartAsync()
     {
         try
         {
-            var dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GlbViewer");
-            await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, dataDir));
+            ExtractLoader();
+            await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, CachePath));
         }
         catch (Exception e) when (!IsDisposed)
         {
@@ -78,13 +93,33 @@ sealed class ViewerForm : Form
 
         core.WebMessageReceived += (_, e) =>
         {
-            var paths = e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => f.Path).ToArray();
+            var message = JsonSerializer.Deserialize<JsonElement>(e.WebMessageAsJson);
+            if (message.ValueKind == JsonValueKind.Object)
+            {
+                SaveSettings(message);
+                return;
+            }
+            // ファイルを伴わないメッセージでは AdditionalObjects が null になる
+            var paths = e.AdditionalObjects?.OfType<CoreWebView2File>().Select(f => f.Path).ToArray() ?? [];
             if (paths.Length == 0) return;
             Select(paths);
             ShowModel();
         };
         ShowModel();
         view.Focus();
+    }
+
+    static void ExtractLoader()
+    {
+        using var dll = Resource("WebView2Loader.dll")!;
+        var file = new FileInfo(Path.Combine(CachePath, "WebView2Loader.dll"));
+        if (!file.Exists || file.Length != dll.Length)
+        {
+            Directory.CreateDirectory(CachePath);
+            using var output = file.Create();
+            dll.CopyTo(output);
+        }
+        CoreWebView2Environment.SetLoaderDllFolderPath(CachePath);
     }
 
     void Select(string[] paths)
@@ -104,8 +139,61 @@ sealed class ViewerForm : Form
 
     void ShowModel()
     {
+        Watch();
         var query = modelPath is null ? "" : "?model=" + Uri.EscapeDataString("0/" + Path.GetFileName(modelPath));
         view.CoreWebView2.Navigate(Origin + "index.html" + query);
+    }
+
+    void Watch()
+    {
+        foreach (var old in watchers) old.Dispose();
+        changed.Stop();
+        changedIds.Clear();
+        watchers = folders.Select((folder, index) => WatchFolder(folder, index + "/")).OfType<FileSystemWatcher>().ToArray();
+    }
+
+    FileSystemWatcher? WatchFolder(string folder, string idPrefix)
+    {
+        try
+        {
+            var watcher = new FileSystemWatcher(folder)
+            {
+                Filters = { "*.glb", "*.gltf" },
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+                SynchronizingObject = this,
+            };
+            watcher.Changed += (_, e) => NoteChange(idPrefix + e.Name);
+            watcher.Created += (_, e) => NoteChange(idPrefix + e.Name);
+            watcher.Renamed += (_, e) => NoteChange(idPrefix + e.Name); // 別名で書いてから置き換えるソフトもある
+            watcher.Error += (_, _) => NoteChange("");   // 変更が多すぎて取りこぼした時
+            watcher.EnableRaisingEvents = true;
+            return watcher;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null; // 監視できない場所でも表示はできる。F5 で更新する
+        }
+    }
+
+    void NoteChange(string id)
+    {
+        changedIds.Add(id);
+        changed.Stop();
+        changed.Start();
+    }
+
+    void SaveSettings(JsonElement settings)
+    {
+        try
+        {
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(settings, Indented));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (saveFailed) return; // 知らせるのは 1 回だけ
+            saveFailed = true;
+            MessageBox.Show(this, "設定を保存できない。\n\n" + e.Message, "GLB Viewer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     static Stream? Resource(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
@@ -116,6 +204,7 @@ sealed class ViewerForm : Form
         try
         {
             var body = name == "files" ? await Task.Run(ListModels)
+                : name == "settings" ? (File.Exists(SettingsPath) ? File.OpenRead(SettingsPath) : null)
                 : name.StartsWith(ModelPrefix, StringComparison.Ordinal) ? OpenModelFile(name[ModelPrefix.Length..])
                 : Resource(name);
             if (body is not null)
@@ -156,7 +245,7 @@ sealed class ViewerForm : Form
         var full = Path.GetFullPath(Path.Combine(root, id[(slash + 1)..]));
         var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
         if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return null;
-        return new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return new ModelStream(full);
     }
 
     static string MimeType(string name) => Path.GetExtension(name).ToLowerInvariant() switch
@@ -169,4 +258,22 @@ sealed class ViewerForm : Form
         ".webp" => "image/webp",
         _ => "application/octet-stream",
     };
+}
+
+// WebView2 は渡したストリームを閉じない。掴んだままだと他のソフトがファイルを置き換えられないので、読み終えたら自分で閉じる
+sealed class ModelStream(string path) : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+{
+    bool finished;
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        if (finished) return 0;
+        var read = base.Read(buffer, offset, count);
+        if (read == 0 || Position >= Length)
+        {
+            finished = true;
+            Dispose();
+        }
+        return read;
+    }
 }
