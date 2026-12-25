@@ -47,7 +47,7 @@ public partial class MainWindow
 
     // サイズや日時の変化は、絵を出している時だけ追う
     NotifyFilters WatchedChanges => NotifyFilters.FileName | NotifyFilters.DirectoryName
-        | (thumbnails ? NotifyFilters.LastWrite | NotifyFilters.Size : 0);
+        | (mode == ViewMode.Thumbnails ? NotifyFilters.LastWrite | NotifyFilters.Size : 0);
 
     void Watch(string folder)
     {

@@ -85,7 +85,7 @@ public partial class MainWindow
         {
             if (tab.Index == index && IsDeep && !staleWhileMinimized) searchTimer.Schedule();
         });
-        var request = new SearchRequest(query, tab.Extension, new EntryComparer(sortColumn, sortDescending), ShownLimit);
+        var request = new SearchRequest(current, query, tab.Extension, new EntryComparer(sortColumn, sortDescending), ShownLimit);
         try
         {
             if (update) await index.Update();
@@ -181,12 +181,7 @@ public partial class MainWindow
         (FileList.ItemContainerGenerator.ContainerFromItem(FileList.SelectedItem) as ListViewItem)?.Focus();
     }
 
-    async void OpenLocation_Click(object sender, RoutedEventArgs e)
-    {
-        if (FileList.SelectedItem is not Entry entry) return;
-        tab.Search = "";
-        await Navigate(entry.Folder, select: entry.FullPath);
-    }
+    async void OpenLocation(Entry entry) => await Navigate(entry.Folder, select: entry.FullPath);
 }
 
 // 検索結果の「場所」。探し始めたフォルダからの道のりだけを出す

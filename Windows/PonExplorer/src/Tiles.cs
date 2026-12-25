@@ -7,17 +7,20 @@ using System.Windows.Media;
 
 namespace PonExplorer;
 
-// サムネイル表示の並び。見えているコマだけを作るので、画面外のファイルは読まれない
+// 大きい順。Ctrl + ホイールはこの順に動く
+public enum ViewMode { Thumbnails, Details, Compact }
+
+// サムネイル表示と一覧表示の並び。見えているコマだけを作るので、画面外のファイルは読まれない
 public sealed class TilePanel : VirtualizingPanel, IScrollInfo
 {
-    const double TileWidth = 136;
-    const double TileHeight = 168;
     const double WheelStep = 120;
 
     Size viewport;
     double offset;
     int count;
 
+    public double TileWidth { get; set; }
+    public double TileHeight { get; set; }
     public int Columns { get; private set; } = 1;
     public int PageRows => Math.Max(1, (int)(viewport.Height / TileHeight));
     public int FirstVisible => (int)Math.Ceiling(offset / TileHeight) * Columns;
@@ -139,7 +142,7 @@ public sealed class TilePanel : VirtualizingPanel, IScrollInfo
     public void PageRight() { }
 }
 
-// 標準のキー移動は画面外のコマへ進めないので、サムネイル表示の時だけ自前で動かす
+// 標準のキー移動は画面外のコマへ進めないので、TilePanel の時だけ自前で動かす
 public sealed class FileListView : ListView
 {
     object? anchor; // Shift で範囲を選ぶ時の起点

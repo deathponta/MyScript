@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.IO;
 using System.IO.Enumeration;
 using System.Runtime.InteropServices;
-using System.Windows.Media;
 
 namespace PonExplorer;
 
@@ -15,13 +14,22 @@ public sealed class Entry : INotifyPropertyChanged
     public long Size { get; set; }
     public bool CanDescend { get; init; } // リンクの先へは入らない。輪になっていると終わらなくなる
 
+    public bool HasOwnIcon { get; init; }
+
     public string FullPath => Path.Join(Folder, Name);
     public DateTime Modified => ModifiedUtc.ToLocalTime();
     public string Extension => IsFolder ? "" : Path.GetExtension(Name).ToLowerInvariant();
-    public string ModifiedText => Modified.ToString("yyyy/MM/dd HH:mm");
-    public string SizeText => IsFolder ? "" : PathText.FormatSize(Size);
-    public string TypeText => IsFolder ? "フォルダ" : Extension.Length > 1 ? Extension[1..].ToUpperInvariant() : "拡張子なし";
-    public ImageSource Icon => IsFolder ? Icons.Folder : Icons.ForExtension(Extension);
+    public string ModifiedText => Modified.ToString("g");
+    public string SizeText => IsFolder ? "" : PathText.Kilobytes(Size);
+    public string TypeText => ShellIcons.TypeName(Extension, IsFolder);
+    public IconKey Icon
+    {
+        get
+        {
+            var common = new IconKey(IsFolder ? IconKind.Folder : IconKind.File, Extension);
+            return HasOwnIcon || ShellIcons.HasOwnIcon(Extension) ? common with { Path = FullPath, Modified = ModifiedUtc, Size = Size } : common;
+        }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -37,6 +45,8 @@ public sealed class Entry : INotifyPropertyChanged
             ModifiedUtc = found.LastWriteTimeUtc.UtcDateTime,
             Size = found.IsDirectory ? 0 : found.Length,
             CanDescend = found.IsDirectory && !found.Attributes.HasFlag(FileAttributes.ReparsePoint),
+            // Windows は、絵を変えたフォルダに読み取り専用かシステムの印を付ける。リンクには矢印が要る
+            HasOwnIcon = (found.Attributes & (found.IsDirectory ? FileAttributes.ReadOnly | FileAttributes.System | FileAttributes.ReparsePoint : FileAttributes.ReparsePoint)) != 0,
         }, options);
         var entries = new List<Entry>();
         foreach (var entry in rows)
@@ -84,7 +94,7 @@ sealed class EntryComparer(string column, bool descending) : IComparer<Entry>, S
         {
             "Modified" => a.ModifiedUtc.CompareTo(b.ModifiedUtc),
             "Location" => StrCmpLogicalW(a.Folder, b.Folder),
-            "Type" => string.CompareOrdinal(a.TypeText, b.TypeText),
+            "Type" => StrCmpLogicalW(a.TypeText, b.TypeText),
             "Size" => a.Size.CompareTo(b.Size),
             _ => 0,
         };

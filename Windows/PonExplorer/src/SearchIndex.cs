@@ -24,7 +24,8 @@ sealed class NameQuery(string text)
     }
 }
 
-sealed record SearchRequest(NameQuery Query, string? Extension, EntryComparer Order, int Limit);
+// Folder は探す範囲。控えの根か、その下のフォルダ
+sealed record SearchRequest(string Folder, NameQuery Query, string? Extension, EntryComparer Order, int Limit);
 
 // Rows は並べ替え済みの先頭 Limit 件。Total は拡張子で絞った後、Found は絞る前の件数
 sealed record SearchHits(List<Entry> Rows, int Total, int Found, int Scanned, List<FilterChoice> Extensions);
@@ -73,10 +74,20 @@ public sealed class SearchIndex : IDisposable
         watcher?.Dispose();
     }
 
+    // 読み終えた控えの中のフォルダなら、移っても読み直さずに済む
+    public bool Covers(string folder)
+    {
+        lock (gate) return complete && folders.ContainsKey(folder);
+    }
+
     internal SearchHits Find(SearchRequest request, CancellationToken cancel)
     {
         Entry[][] all;
-        lock (gate) all = [.. folders.Values];
+        var below = Path.Join(request.Folder, @"\");
+        lock (gate)
+            all = request.Folder.Equals(Root, StringComparison.OrdinalIgnoreCase) ? [.. folders.Values]
+                : [.. folders.Where(f => f.Key.Equals(request.Folder, StringComparison.OrdinalIgnoreCase)
+                    || f.Key.StartsWith(below, StringComparison.OrdinalIgnoreCase)).Select(f => f.Value)];
         var found = all.AsParallel().WithCancellation(cancel)
             .SelectMany(rows => rows.Where(e => request.Query.Matches(e.Name)))
             .ToArray();

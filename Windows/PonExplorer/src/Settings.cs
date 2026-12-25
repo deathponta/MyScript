@@ -12,8 +12,15 @@ public sealed class Settings
     public double Height { get; set; } = 700;
     public bool Maximized { get; set; }
     public bool Thumbnails { get; set; }
+    public bool Compact { get; set; }
+    public bool DrivesClosed { get; set; }
     public double Hue { get; set; } = Palette.DefaultHue;
     public double Vividness { get; set; } = 1;
+    public string? Color { get; set; } // "#RRGGBB"。あれば色合いと鮮やかさより優先する
+    // 場所ごとの色。無ければタブバーは全体に合わせ、残り 2 つは白
+    public string? HeaderColor { get; set; }
+    public string? SidebarColor { get; set; }
+    public string? MainColor { get; set; }
     public List<string> Tabs { get; set; } = [];
     public int ActiveTab { get; set; }
 

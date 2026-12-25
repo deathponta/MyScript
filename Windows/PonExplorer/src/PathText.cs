@@ -39,6 +39,9 @@ static class PathText
         return value.ToString(value < 9.95 ? "0.#" : "0", CultureInfo.InvariantCulture) + " " + units[unit];
     }
 
+    // エクスプローラーと同じく、端数は切り上げる
+    public static string Kilobytes(long bytes) => ((bytes + 1023) / 1024).ToString("N0") + " KB";
+
     public static List<(string Name, string Path)> Crumbs(string folder)
     {
         var crumbs = new List<(string, string)>();

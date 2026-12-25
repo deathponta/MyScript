@@ -11,18 +11,16 @@ namespace PonExplorer;
 // サムネイル表示の絵。初めて描かれる時に頼み、画面から外れたら取り消す
 public sealed class Thumbnail : FrameworkElement
 {
-    const double IconSize = 76;
+    const double IconSize = 96;
 
-    static readonly DependencyProperty FrameProperty = DependencyProperty.Register("Frame", typeof(Brush), typeof(Thumbnail),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
-
+    readonly IconRequester icons;
     CancellationTokenSource? asking;
     BitmapSource? picture;
     Entry? watched;
 
     public Thumbnail()
     {
-        SetResourceReference(FrameProperty, "Soda");
+        icons = new IconRequester(this);
         Unloaded += (_, _) =>
         {
             asking?.Cancel();
@@ -63,18 +61,13 @@ public sealed class Thumbnail : FrameworkElement
         }
         if (picture is null)
         {
-            dc.DrawImage(entry.Icon, Centered(IconSize, IconSize));
+            icons.Draw(dc, entry.Icon, IconSize);
             return;
         }
         var fit = Math.Min(1, Math.Min(ActualWidth * scale / picture.PixelWidth, ActualHeight * scale / picture.PixelHeight));
-        var box = Centered(picture.PixelWidth * fit / scale, picture.PixelHeight * fit / scale);
-        dc.PushClip(new RectangleGeometry(box, 7, 7));
-        dc.DrawImage(picture, box);
-        dc.Pop();
-        dc.DrawRoundedRectangle(null, new Pen((Brush)GetValue(FrameProperty), 1), box, 7, 7);
+        double width = picture.PixelWidth * fit / scale, height = picture.PixelHeight * fit / scale;
+        dc.DrawImage(picture, new Rect((ActualWidth - width) / 2, (ActualHeight - height) / 2, width, height));
     }
-
-    Rect Centered(double width, double height) => new((ActualWidth - width) / 2, (ActualHeight - height) / 2, width, height);
 }
 
 readonly record struct ThumbnailKey(string Path, DateTime Modified, long Size);
@@ -158,7 +151,7 @@ static class Thumbnails
     const int InCacheOnly = 0x1;
     const int DoNotCache = 0x20;
     const int FitToSize = 0x40;
-    const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000;
+    public const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000;
 
     // Windows のキャッシュにあれば貰い、無ければ作らせる。Windows の側には保存させない
     static BitmapSource? Extract(string path)
