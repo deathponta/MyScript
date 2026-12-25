@@ -326,12 +326,21 @@ public partial class MainWindow
     async Task Restore(Step step, List<Change> ready)
     {
         ShowMessage(null);
+        // 開いているフォルダごと戻す時は、見張ったままだと動かせない
+        var around = ready.Find(c => PathText.Within(current, c.To));
+        if (around is not null) StopWatching();
         try { ShellMenu.Restore(Handle, ready); }
         catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             ShowMessage($"{step.Name}を元に戻せない: {e.Message}");
+            if (around is not null) Watch(current);
             await Reload();
             return;
+        }
+        if (around is not null)
+        {
+            if (await Task.Run(() => Directory.Exists(around.To))) Watch(current);
+            else await Follow(around.To, around.From);
         }
         var here = ready.Select(c => c.From).Where(p => SamePath(Path.GetDirectoryName(p)!, current)).ToList();
         if (here.Count > 0 && !IsDeep) await ReadAndSelect(_ => here);

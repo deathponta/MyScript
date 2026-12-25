@@ -45,6 +45,10 @@ static class UndoLog
         .Where(p => Path.GetFileName(p).Length > 0 && !string.Equals(Path.GetDirectoryName(p), into, StringComparison.OrdinalIgnoreCase))
         .Select(p => Plan(p, Path.Combine(into, Path.GetFileName(p)))).ToList());
 
+    // 直前の作業で folder が動いた先。動いていなければ null
+    public static string? MovedTo(string folder) => steps.LastOrDefault()?.Changes
+        .Find(c => !c.Taken && string.Equals(c.From, folder, StringComparison.OrdinalIgnoreCase) && Directory.Exists(c.To))?.To;
+
     // クリップボードの中身を into へ貼り付ける時の記録
     public static Step? Pasted(IDataObject? data, string into) =>
         data?.GetData(DataFormats.FileDrop) is string[] paths && CutFiles.IsCut(data) ? Moved(paths, into) : Copied;

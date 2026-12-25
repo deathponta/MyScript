@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     Place? pressedBookmark;
     long bookmarksScrolledAt;
     Entry? pressedEntry;
+    Crumb? pressedCrumb;
     bool collapseOnRelease;
 
     string current => tab.Folder;
@@ -655,6 +656,71 @@ public partial class MainWindow : Window
     void Address_Drop(object sender, DragEventArgs e) => DropInto(e, (CrumbItem(e)?.DataContext as Crumb)?.FullPath);
 
     static ContentPresenter? CrumbItem(DragEventArgs e) => RowOf<ContentPresenter>(e.OriginalSource);
+
+    void Crumbs_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        pressedAt = e.GetPosition(this);
+        pressedCrumb = CrumbAt(e.OriginalSource);
+    }
+
+    // ボタンの中の文字は、DataContext がフォルダではなく文字列になっている
+    static Crumb? CrumbAt(object source) => Inside<Button>(source) ? RowOf<ContentPresenter>(source)?.DataContext as Crumb : null;
+
+    async void Crumbs_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || pressedCrumb is null || !Dragged(e)) return;
+        var folder = pressedCrumb.FullPath;
+        pressedCrumb = null;
+        e.Handled = true;
+        Mouse.Capture(null); // 押したままのボタンが、離した時にそのフォルダへ移動しないようにする
+        // 見張っている間は、その上のフォルダを動かせない
+        StopWatching();
+        carrying = true;
+        try { DragDrop.DoDragDrop(Crumbs, new DataObject(DataFormats.FileDrop, new[] { folder }), CrumbEffects(folder)); }
+        finally { carrying = false; }
+        EndDrop();
+        await AfterCarry(folder);
+    }
+
+    // ドライブを丸ごとコピーさせない。ブックマーク、タブ、ショートカットには使える
+    static DragDropEffects CrumbEffects(string folder) => Path.GetDirectoryName(folder) is null
+        ? DragDropEffects.Link
+        : DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link;
+
+    // 運んだフォルダの中を開いているので、動いたら付いていく
+    async Task AfterCarry(string folder)
+    {
+        // エクスプローラーへ落とした時は、離した後で動き始める
+        if (await Task.Run(() => Directory.Exists(folder))) await Task.Delay(500);
+        if (!IsLoaded || carrying) return;
+        if (await Task.Run(() => Directory.Exists(folder)))
+        {
+            Watch(current);
+            await Reload();
+        }
+        else if (UndoLog.MovedTo(folder) is { } to) await Follow(folder, to);
+        else if (PathText.Within(current, folder) && await Task.Run(() => Existing(folder)) is { } parent) await Navigate(parent);
+        else Watch(current);
+    }
+
+    static string? Existing(string? folder)
+    {
+        while (folder is not null && !Directory.Exists(folder)) folder = Path.GetDirectoryName(folder);
+        return folder;
+    }
+
+    // from が to へ動いた。その中を開いているタブの行き先を直す
+    async Task Follow(string from, string to)
+    {
+        foreach (var moved in tabs.Where(t => PathText.Within(t.Folder, from)))
+        {
+            moved.Folder = to + moved.Folder[from.Length..];
+            moved.DropIndex();
+            if (moved != tab) moved.Entries = null;
+        }
+        ShowLocation();
+        await Reload();
+    }
 
     // 長いパスでは上のフォルダが左へ隠れている。端へ寄せている間は出てくる
     void ScrollCrumbs(double x)

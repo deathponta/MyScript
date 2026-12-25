@@ -44,18 +44,25 @@ public partial class MainWindow
     volatile bool watchingTouched;
     bool staleWhileMinimized;
     FileSystemWatcher? watcher;
+    bool carrying; // アドレスバーのフォルダを運んでいる間は見張らない
 
     // サイズや日時の変化は、絵を出している時だけ追う
     NotifyFilters WatchedChanges => NotifyFilters.FileName | NotifyFilters.DirectoryName
         | (mode == ViewMode.Thumbnails ? NotifyFilters.LastWrite | NotifyFilters.Size : 0);
 
-    void Watch(string folder)
+    void StopWatching()
     {
         watcher?.Dispose();
         watcher = null;
         reloadTimer.Stop();
+    }
+
+    void Watch(string folder)
+    {
+        StopWatching();
         touched.Clear();
         staleWhileMinimized = false;
+        if (carrying) return;
         try
         {
             var next = new FileSystemWatcher(folder) { NotifyFilter = WatchedChanges };

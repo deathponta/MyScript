@@ -208,7 +208,8 @@
           <Grid>
             <ScrollViewer x:Name="CrumbScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                           Margin="10,0,4,0" Focusable="False">
-              <ItemsControl x:Name="Crumbs" VerticalAlignment="Center" Focusable="False">
+              <ItemsControl x:Name="Crumbs" VerticalAlignment="Center" Focusable="False"
+                            PreviewMouseLeftButtonDown="Crumbs_PreviewMouseLeftButtonDown" PreviewMouseMove="Crumbs_PreviewMouseMove">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
                     <StackPanel Orientation="Horizontal"/>

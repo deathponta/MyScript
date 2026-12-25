@@ -137,7 +137,7 @@ public partial class MainWindow
     bool MiddleClick(object source)
     {
         var folder = "";
-        switch ((source as FrameworkElement)?.DataContext)
+        switch (CrumbAt(source) ?? (source as FrameworkElement)?.DataContext)
         {
             case Tab target:
                 CloseTab(target);

@@ -42,6 +42,10 @@ static class PathText
     // エクスプローラーと同じく、端数は切り上げる
     public static string Kilobytes(long bytes) => ((bytes + 1023) / 1024).ToString("N0") + " KB";
 
+    // path が folder 自身か、その下にある
+    public static bool Within(string path, string folder) => path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
+        && (path.Length == folder.Length || folder.EndsWith('\\') || path[folder.Length] == '\\');
+
     public static List<(string Name, string Path)> Crumbs(string folder)
     {
         var crumbs = new List<(string, string)>();

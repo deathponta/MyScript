@@ -48,7 +48,9 @@ sealed class FolderDrop
             (folder, target) = (into, opened);
             effect = (int)e.AllowedEffects;
         }
-        return target is not null && target.DragOver((int)keys, at, ref effect) == 0 ? (DragDropEffects)effect : DragDropEffects.None;
+        if (target is null || target.DragOver((int)keys, at, ref effect) != 0) return DragDropEffects.None;
+        // フォルダは自分の中へは入らない。ショートカットなら作れる
+        return (DragDropEffects)effect != DragDropEffects.Link && paths.Any(p => PathText.Within(into!, p)) ? DragDropEffects.None : (DragDropEffects)effect;
     }
 
     // 終わるまで戻らない。渡す側のソフトは、戻った直後に元のファイルを片付けることがある
