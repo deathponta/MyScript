@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PonExplorer の使い方</title>
+<style>
+body { margin: 0; padding: 32px 20px; background: #bfe9d8; color: #3f4b45; font: 500 16px/1.8 "Zen Maru Gothic", "HGMaruGothicMPRO", "BIZ UDPGothic", sans-serif; }
+main { max-width: 760px; margin: auto; padding: 28px 36px; background: #fff; border-radius: 18px; }
+h1 { margin: 0 0 8px; font-size: 26px; }
+h2 { margin: 32px 0 8px; font-size: 19px; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 7px 8px; border-top: 1px solid #bfe9d8; vertical-align: top; }
+td:first-child { width: 38%; }
+kbd, code { padding: 1px 7px; border-radius: 6px; background: #e3f6ee; font: inherit; }
+</style>
+</head>
+<body>
+<main>
+<h1>PonExplorer の使い方</h1>
+<p><code>PonExplorer.exe</code> をダブルクリックで起動する。前回開いていたタブから始まる(ウィンドウが複数あった時は、最後に閉じたウィンドウのタブ)。.NET 10 デスクトップ ランタイムが必要。</p>
+
+<h2>タブ</h2>
+<table>
+<tr><td>新しいタブ</td><td>タブの右の +、または <kbd>Ctrl+T</kbd></td></tr>
+<tr><td>フォルダを裏のタブで開く</td><td>一覧、ブックマーク、ドライブ、アドレスバーのフォルダ名を中クリック。一覧とブックマークは右クリックからも開ける</td></tr>
+<tr><td>閉じる</td><td>×、中クリック、<kbd>Ctrl+W</kbd>。最後の 1 枚を閉じると終了する</td></tr>
+<tr><td>閉じたタブを戻す</td><td><kbd>Ctrl+Shift+T</kbd></td></tr>
+<tr><td>切り替え</td><td><kbd>Ctrl+Tab</kbd> <kbd>Ctrl+Shift+Tab</kbd>。<kbd>Ctrl+1</kbd>〜<kbd>Ctrl+8</kbd> は左からの番号、<kbd>Ctrl+9</kbd> は右端</td></tr>
+<tr><td>並べ替え</td><td>左右にドラッグ</td></tr>
+<tr><td>新しいウィンドウに分ける</td><td>タブをつかんで、タブの列の外で離す。履歴やフィルタもそのまま移る。<kbd>Esc</kbd> で取り消し</td></tr>
+<tr><td>複製、他のタブを閉じる</td><td>タブを右クリック</td></tr>
+</table>
+
+<h2>ブックマーク</h2>
+<table>
+<tr><td>今のフォルダを追加・解除</td><td>アドレスバー右端の星</td></tr>
+<tr><td>好きなフォルダを追加</td><td>左の欄へドラッグ、または右クリック →「ブックマークに追加」</td></tr>
+<tr><td>並べ替え</td><td>左の欄の中でドラッグ</td></tr>
+<tr><td>外す</td><td>右クリック →「ブックマークから外す」、または <kbd>Delete</kbd>。フォルダ本体は消えない</td></tr>
+<tr><td>欄の幅を変える</td><td>左の欄と一覧の間の縦棒をドラッグ</td></tr>
+</table>
+
+<h2>アドレスバー</h2>
+<table>
+<tr><td>パスをコピー・貼り付け</td><td>余白をクリックするとパスの文字列に変わる。<kbd>Enter</kbd> で移動、<kbd>Esc</kbd> で取り消し</td></tr>
+<tr><td>キーで編集を始める</td><td><kbd>Ctrl+L</kbd> <kbd>Alt+D</kbd> <kbd>F4</kbd></td></tr>
+<tr><td>使える書き方</td><td>引用符付きのパス、<code>%USERPROFILE%</code>、<code>..\</code> などの相対パス、<code>file:///</code>。ファイルのパスなら、そのファイルを開く</td></tr>
+</table>
+
+<h2>フィルタ</h2>
+<p>右上のプルダウンに、今のフォルダにある拡張子と個数が並ぶ。選ぶとその拡張子のファイルだけになり、フォルダも隠れる。<code>none</code> で全部表示。別のフォルダへ移ると <code>none</code> に戻る。</p>
+
+<h2>リストとサムネイル</h2>
+<p>右下の 2 つのボタンで切り替える。全部のタブに効き、次に起動した時も同じ表示になる。サムネイル表示では、画像や動画の中身が絵で並ぶ。絵を作れない種類のファイルとフォルダはアイコンのまま。並べ替えは、リスト表示の見出しをクリックする。</p>
+
+<h2>一覧のキー操作</h2>
+<table>
+<tr><td><kbd>Enter</kbd></td><td>開く</td></tr>
+<tr><td><kbd>Ctrl+C</kbd></td><td>ファイルをコピー(貼り付け先は他のアプリ)</td></tr>
+<tr><td><kbd>Ctrl+Shift+C</kbd></td><td>パスをコピー</td></tr>
+<tr><td><kbd>Alt+←</kbd> <kbd>Alt+→</kbd> <kbd>Alt+↑</kbd></td><td>戻る、進む、上のフォルダへ。マウスの横ボタンも使える</td></tr>
+<tr><td><kbd>F5</kbd></td><td>更新</td></tr>
+</table>
+
+<h2>ディスクへの負荷</h2>
+<p>リスト表示で読むのはフォルダの一覧だけで、ファイルの中身は読まない。サムネイル表示では、画面に見えているファイルの絵だけを 1 枚ずつ Windows から受け取る。Windows が一度作った絵は使い回す。ファイルの追加・削除・改名は自動で反映し、変化が続く間は更新の間隔を最長 30 秒まで延ばす。最小化中は更新しない。裏のタブは読まず、表に出した時に読み直す。サイズと日時だけの変化は <kbd>F5</kbd> で反映する。</p>
+
+<h2>UI の色</h2>
+<p>ツールバー右端の歯車を押すと、色を選ぶパネルが開く。8 色の見本から選ぶか、「色合い」と「鮮やかさ」のつまみで好きな色にする。見た目はその場で変わり、パネルを閉じた時に保存される。左端の見本が最初の色。</p>
+
+<h2>設定の保存先</h2>
+<p>exe と同じフォルダの <code>local.settings</code>。PonExplorer は他の場所に何も書かない。サムネイルの絵は、Windows が自分のキャッシュに保存する。書き込むのは、ブックマークか色を変えた時と、終了時だけ。</p>
+
+<h2>ビルド</h2>
+<p><code>dotnet publish src -c Release</code> で、このフォルダの直下に exe ができる。</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLB Viewer の使い方</title>
+<link rel="icon" href="src/app.ico">
+<style>
+  body { margin: 0; background: #fff; color: #1d1f21; font: 16px/1.8 "Yu Gothic UI", "Segoe UI", sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 40px 24px 80px; }
+  header { display: flex; align-items: center; gap: 18px; }
+  header img { width: 72px; height: 72px; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0; }
+  header p { margin: 4px 0 0; }
+  h2 { font-size: 19px; margin: 44px 0 8px; }
+  h2 + * { margin-top: 0; }
+  li { margin: 4px 0; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; font-weight: normal; padding: 7px 0; border-bottom: 1px solid #ddd; vertical-align: top; }
+  th { width: 13em; padding-right: 12px; white-space: nowrap; }
+  kbd { display: inline-block; min-width: 1.4em; padding: 0 6px; border: 1px solid #999; border-radius: 3px; text-align: center; font: 14px/1.6 "Segoe UI", sans-serif; }
+  code, pre { font: 14px/1.6 Consolas, monospace; background: #f1f0ee; }
+  code { padding: 1px 5px; }
+  pre { padding: 12px 14px; overflow-x: auto; }
+  dt { font-weight: bold; margin-top: 14px; }
+  dd { margin: 0; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <img src="src/app.ico" alt="">
+  <div><h1>GLB Viewer の使い方</h1><p>.glb を W クリックして中身を見るアプリです。</p></div>
+</header>
+
+<h2>最初の設定(1 回だけ)</h2>
+<ol>
+  <li>.glb ファイルを右クリックし、「プログラムから開く」→「別のプログラムを選択」を押します。</li>
+  <li>「PC でアプリを選択する」を押し、このファイルと同じフォルダの <code>GlbViewer.exe</code> を選びます。</li>
+  <li>「常に使う」を押します。</li>
+</ol>
+<p>別の場所へ動かす時は、フォルダごと動かしてください。その後、この設定をやり直します。</p>
+
+<h2>操作</h2>
+<p>視点の操作は Blender の 3D ビューポートと同じです。右ボタンと <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> を一緒に押した時だけ、Unity と同じ歩く操作になります。</p>
+<table>
+  <tr><th>中ドラッグ</th><td>モデルの周りを回る。中ボタンが無い時は <kbd>Alt</kbd> + 左ドラッグ</td></tr>
+  <tr><th><kbd>Shift</kbd> + 中ドラッグ</th><td>平行移動</td></tr>
+  <tr><th><kbd>Ctrl</kbd> + 中ドラッグ</th><td>拡大・縮小。上へ動かすと近づきます</td></tr>
+  <tr><th>ホイール</th><td>拡大・縮小。<kbd>Shift</kbd> を押すと上下、<kbd>Ctrl</kbd> を押すと左右へ動きます</td></tr>
+  <tr><th>テンキー <kbd>1</kbd> <kbd>3</kbd> <kbd>7</kbd></th><td>前・右・上から見る。<kbd>Ctrl</kbd> を押すと後ろ・左・下。<kbd>9</kbd> は反対側</td></tr>
+  <tr><th>テンキー <kbd>4</kbd> <kbd>6</kbd> <kbd>8</kbd> <kbd>2</kbd></th><td>左・右・上・下へ 15 度ずつ回る</td></tr>
+  <tr><th>テンキー <kbd>+</kbd> <kbd>-</kbd></th><td>拡大・縮小</td></tr>
+  <tr><th>右ボタン + <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></th><td>前・左・後ろ・右へ歩く。歩き始めると、右ボタンを離すまでマウスで見回せます。その間、カーソルは消えて元の位置に留まります。<kbd>Q</kbd> で下、<kbd>E</kbd> で上、<kbd>Shift</kbd> で加速。ホイールで速さを変えます</td></tr>
+  <tr><th><kbd>←</kbd> <kbd>→</kbd></th><td>一覧の前・次のモデルを開く。端まで行くと反対側へ回ります</td></tr>
+  <tr><th><kbd>T</kbd></th><td>右側のサムネイル一覧を出す・隠す</td></tr>
+  <tr><th><kbd>Home</kbd> / テンキー <kbd>.</kbd> / <kbd>F</kbd></th><td>向きはそのままで、モデル全体が入る位置に戻す</td></tr>
+  <tr><th><kbd>W</kbd></th><td>ワイヤーフレーム</td></tr>
+  <tr><th><kbd>G</kbd></th><td>床のグリッドを出す・隠す</td></tr>
+  <tr><th><kbd>B</kbd></th><td>背景の明暗を切り替える</td></tr>
+  <tr><th><kbd>H</kbd></th><td>画面の文字を出す・隠す</td></tr>
+  <tr><th><kbd>Space</kbd></th><td>アニメーションの再生・停止。種類は、右下のボタンの上に並ぶ名前を押して選びます</td></tr>
+  <tr><th><kbd>F5</kbd></th><td>ファイルと一覧を読み直す</td></tr>
+  <tr><th><kbd>Esc</kbd></th><td>閉じる</td></tr>
+</table>
+<p>ウィンドウへのドロップでも開きます。複数のファイルをまとめて落とせます。</p>
+
+<h2>サムネイル一覧</h2>
+<p>同じフォルダに .glb が 2 つ以上あると、右側に並びます。押すとそのモデルに切り替わります。</p>
+<p>一覧の左端をドラッグすると、1 列、2 列、3 列と、列の単位で幅が変わります。ウィンドウを広げるほど多く並びます。一覧の下の <kbd>−</kbd> <kbd>＋</kbd> でも列を増減でき、その下のつまみで絵の大きさを変えられます。どちらも次に開いた時まで残ります。</p>
+<p>複数のファイルをまとめてドロップすると、一覧は落としたファイルだけになります。別々のフォルダの物も一緒に並びます。フォルダの一覧に戻すには、1 個だけドロップします。</p>
+<p>絵は、開いたモデルを表示した後に、一覧で見えている分だけ順番に作ります。一度作った絵は <code>local.cache</code> に保存され、次から読み込みを省きます。モデルを上書き保存すると、その絵だけ自動で作り直します。</p>
+<p>開いているモデルを上書き保存すると、視点とアニメーションはそのままで、自動で読み直します。</p>
+
+<h2>保存されるファイル</h2>
+<p>どちらも <code>GlbViewer.exe</code> と同じフォルダに作ります。ドキュメントや AppData には作りません。</p>
+<table>
+  <tr><th><code>local.settings</code></th><td>一覧の列の数と、絵の大きさ。消すと 1 列・120 px に戻ります</td></tr>
+  <tr><th><code>local.cache</code></th><td>サムネイルと、表示に使う WebView2 のデータ。アプリを閉じてから消せます。次の起動で作り直します</td></tr>
+</table>
+
+<h2>困った時</h2>
+<dl>
+  <dt>起動しない</dt>
+  <dd>.NET 10 デスクトップランタイム(x64)と WebView2 ランタイムが必要です。</dd>
+  <dt>サムネイルが「大容量」になる</dt>
+  <dd>200 MB を超えるファイルは絵を作りません。押せば普通に開きます。</dd>
+  <dt>「開けない」と出る</dt>
+  <dd>ファイルが壊れているか、対応していない形式です。押すと理由が画面に出ます。</dd>
+  <dt>ファイルを足したのに一覧に出ない</dt>
+  <dd><kbd>F5</kbd> を押すと一覧も作り直します。</dd>
+</dl>
+
+<h2>ビルドし直す</h2>
+<p>.NET 10 SDK を入れ、このファイルがあるフォルダで実行します。アプリは先に閉じてください。</p>
+<pre>dotnet publish src -c Release</pre>
+</main>
+</body>
+</html>

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' blob: 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'">
+<link rel="icon" href="data:,">
+<title>GLB Viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2d30; }
+  body { font: 13px/1.5 "Yu Gothic UI", "Segoe UI", sans-serif; color: #e4e4e2; user-select: none; }
+  body.light { background: #d9d9d6; color: #222; }
+  canvas { position: fixed; inset: 0; display: block; outline: none; }
+  #info, #keys { position: fixed; left: 14px; pointer-events: none; white-space: pre-line; }
+  #info { top: 10px; font-variant-numeric: tabular-nums; }
+  #keys { bottom: 10px; right: calc(var(--strip, 0px) + 14px); opacity: .65; word-break: keep-all; }
+  body:has(#anim:not([hidden])) #keys { right: calc(var(--strip, 0px) + 230px); }
+  #anim { position: fixed; right: calc(var(--strip, 0px) + 14px); bottom: 10px; width: 200px; display: grid; gap: 6px; }
+  #clips { max-height: min(50vh, 360px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #5a5e63 transparent; }
+  #clips button { display: block; width: 100%; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  #clips button + button { border-top: 0; }
+  #clips button[aria-pressed=true] { background: #ff9a3c; color: #1d1f21; }
+  body.strip { --strip: calc(19px + var(--cols, 1) * (var(--cell, 120px) + 4px)); }
+  #strip { position: fixed; inset: 0 0 60px auto; width: var(--strip); box-sizing: border-box; overflow: hidden scroll; padding: 6px; display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 4px; align-content: start; background: #232527; scrollbar-width: thin; scrollbar-color: #5a5e63 transparent; }
+  body:not(.strip) :is(#strip, #sizer, #grip) { display: none; }
+  #grip { position: fixed; inset: 0 calc(var(--strip) - 4px) 0 auto; width: 8px; cursor: ew-resize; touch-action: none; }
+  #grip::after { content: ""; position: absolute; inset: 0 2px 0 3px; }
+  #grip:is(:hover, .drag)::after { background: #ff9a3c; }
+  #sizer { position: fixed; right: 0; bottom: 0; width: var(--strip); height: 60px; box-sizing: border-box; padding: 6px 8px; background: #232527; border-top: 1px solid #45484c; display: grid; align-content: space-between; justify-content: center; grid-template-columns: minmax(0, 160px); }
+  #sizer div { display: flex; justify-content: space-between; align-items: center; }
+  #sizer button { width: 26px; padding: 0; line-height: 20px; }
+  #sizer button:disabled { opacity: .35; }
+  #cell { width: 100%; margin: 0; accent-color: #ff9a3c; }
+  .light :is(#strip, #sizer) { background: #cbcbc7; }
+  #strip button { display: block; width: 100%; margin: 0; padding: 4px; background: none; border: 2px solid transparent; font-size: 11px; }
+  #strip button:hover { border-color: #5a5e63; }
+  #strip button[aria-current] { border-color: #ff9a3c; }
+  #strip img, #strip i { display: block; width: 100%; aspect-ratio: 4 / 3; }
+  #strip i { display: grid; place-content: center; font-style: normal; opacity: .5; }
+  #strip span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #message { position: fixed; inset: 0 var(--strip, 0px) 0 0; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; white-space: pre-line; font-size: 15px; pointer-events: none; }
+  #message button { pointer-events: auto; }
+  button { font: inherit; color: inherit; background: #3b3e42; border: 1px solid #5a5e63; padding: 3px 10px; max-width: 260px; }
+  .light button { background: #eee; border-color: #999; }
+  #toast { position: fixed; top: 10px; left: calc(50% - var(--strip, 0px) / 2); translate: -50%; pointer-events: none; }
+  [hidden] { display: none !important; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./three/three.module.js", "three/addons/": "./three/addons/" } }
+</script>
+<div id="info"></div>
+<div id="toast" hidden></div>
+<div id="keys">中ドラッグ&nbsp;回転　Shift+中&nbsp;平行移動　ホイール・Ctrl+中&nbsp;拡大　テンキー&nbsp;1&nbsp;前　3&nbsp;右　7&nbsp;上　右ボタン+WASD&nbsp;歩く(マウスで見回す　QE&nbsp;下・上　Shift&nbsp;加速)
+←&nbsp;→&nbsp;前後のモデル　T&nbsp;一覧　F&nbsp;全体表示　W&nbsp;ワイヤー　G&nbsp;グリッド　B&nbsp;背景　H&nbsp;文字を隠す　Space&nbsp;再生・停止　F5&nbsp;再読込　Esc&nbsp;閉じる</div>
+<div id="anim" hidden><div id="clips" role="group" aria-label="アニメーション"></div><button id="play">停止</button></div>
+<div id="strip"></div>
+<div id="sizer">
+  <div><button id="fewer" title="列を減らす">−</button><span id="count"></span><button id="more" title="列を増やす">＋</button></div>
+  <input id="cell" type="range" min="80" max="200" step="10" title="サムネイルの大きさ" aria-label="サムネイルの大きさ">
+</div>
+<div id="grip" title="ドラッグで列の数を変える"></div>
+<div id="message"><span id="text">読み込み中</span><button id="open" hidden>ファイルを選ぶ</button></div>
+<input id="file" type="file" accept=".glb,.gltf" multiple hidden>
+<script type="module" src="viewer.js"></script>
+</html>
