@@ -1,5 +1,6 @@
 /PonExplorer.exe
 /local.settings*
 /local.cache/
+/local.folder*
 /src/bin/
 /src/obj/

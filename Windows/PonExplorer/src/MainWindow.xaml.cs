@@ -47,8 +47,10 @@ public partial class MainWindow : Window
     Entry? pressedEntry;
     Crumb? pressedCrumb;
     bool collapseOnRelease;
+    bool toggleOnRelease;
 
     string current => tab.Folder;
+    bool AtComputer => current == PathText.Computer;
 
     // torn は、別の窓から引き出されたタブ。渡された時は前回のタブを復元しない
     public MainWindow(string? startFolder, Tab? torn = null)
@@ -60,14 +62,22 @@ public partial class MainWindow : Window
         hoverTimer.Tick += HoverTimer_Tick;
         renameTimer.Tick += RenameTimer_Tick;
         ListColumns.Columns.Remove(LocationColumn); // 検索結果の時だけ入れる
+        ListColumns.Columns.Remove(SpaceColumn); // ドライブの一覧の時だけ入れる
         EmptyIcon.Source = Icons.Folder;
         TabStrip.ItemsSource = tabs;
 
         var settings = SettingsStore.Load();
         settingsSeen = settings.Stamp;
+        CheckStorage();
         Width = Math.Clamp(settings.Width, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width));
         Height = Math.Clamp(settings.Height, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
-        if (settings.Maximized) WindowState = WindowState.Maximized;
+        SourceInitialized += (_, _) =>
+        {
+            // 引き出したタブの窓のように、置き場所が決まっている窓は動かさない
+            if (WindowStartupLocation != WindowStartupLocation.CenterScreen) return;
+            if (settings.Place is { } place) PutAt(place);
+            if (settings.Maximized) WindowState = WindowState.Maximized; // 先に置いたモニターで最大化される
+        };
         SidebarColumn.Width = new GridLength(Math.Clamp(settings.SidebarWidth, SidebarColumn.MinWidth, SidebarColumn.MaxWidth));
         ShowBookmarks(settings.Bookmarks);
         ShowSort();
@@ -78,6 +88,7 @@ public partial class MainWindow : Window
         RecentFolders.Take(settings.Recent);
         ShowRecent();
         TakeColors(settings);
+        HiddenBox.IsChecked = showHidden = settings.ShowHidden;
 
         StateChanged += async (_, _) =>
         {
@@ -93,6 +104,7 @@ public partial class MainWindow : Window
                 tabs.Add(torn);
                 TabStrip.SelectedItem = torn;
             }
+            CollectCache();
             await ShowDrives();
         };
     }
@@ -138,7 +150,7 @@ public partial class MainWindow : Window
         Watch(current);
         ShowPlaces();
         ShowHistory();
-        UpButton.IsEnabled = Path.GetDirectoryName(current) is not null;
+        UpButton.IsEnabled = DeepBox.IsEnabled = !AtComputer;
     }
 
     // 後から始めた読み込みに追い越された時と、失敗した時は null
@@ -149,8 +161,15 @@ public partial class MainWindow : Window
         StatusText.Text = "読み込み中";
         try
         {
-            var result = await Task.Run(() => Entry.Read(folder, mine.Token));
-            if (mine.IsCancellationRequested) return null;
+            List<Entry> result;
+            bool hidden;
+            do
+            {
+                hidden = showHidden;
+                result = await Task.Run(() => Entry.Read(folder, mine.Token, showHidden: hidden));
+                if (mine.IsCancellationRequested) return null;
+            }
+            while (hidden != showHidden); // 読んでいる間に設定が変わった
             ShowMessage(null);
             return result;
         }
@@ -170,6 +189,24 @@ public partial class MainWindow : Window
             ShowStatus();
             return null;
         }
+    }
+
+    bool showHidden;
+
+    void HiddenBox_Click(object sender, RoutedEventArgs e)
+    {
+        var show = HiddenBox.IsChecked == true;
+        ShowHidden(show);
+        UpdateSettings(s => s.ShowHidden = show);
+    }
+
+    async void ShowHidden(bool show)
+    {
+        HiddenBox.IsChecked = show;
+        if (show == showHidden) return;
+        showHidden = show;
+        foreach (var open in tabs) open.DropIndex(); // 隠しファイルの有無が違う控えは使えない
+        await Reload();
     }
 
     async Task Reload()
@@ -222,7 +259,7 @@ public partial class MainWindow : Window
     async Task GoUp()
     {
         await leavingAddress;
-        if (Path.GetDirectoryName(current) is { } parent) await Navigate(parent, select: current);
+        if (!AtComputer) await Navigate(Path.GetDirectoryName(current) ?? PathText.Computer, select: current);
     }
 
     // ---- 一覧とフィルタ ----
@@ -271,7 +308,7 @@ public partial class MainWindow : Window
     void ShowRows(ListCollectionView next, IReadOnlyCollection<string> select, double? offset)
     {
         view = next;
-        ShowLocationColumn(hits is not null);
+        ShowColumns();
         FileList.ItemsSource = view;
         FileList.SelectedItem = null;
         var wanted = select.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -322,6 +359,7 @@ public partial class MainWindow : Window
 
     void ShowMessage(string? text)
     {
+        text ??= storageLost;
         MessageText.Text = text ?? "";
         MessageBar.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -336,11 +374,15 @@ public partial class MainWindow : Window
     void FitNameColumn() =>
         NameColumn.Width = Math.Max(160, FileList.ActualWidth - ListColumns.Columns.Where(c => c != NameColumn).Sum(c => c.Width) - 28);
 
-    void ShowLocationColumn(bool show)
+    void ShowColumns()
     {
-        if (ListColumns.Columns.Contains(LocationColumn) == show) return;
-        if (show) ListColumns.Columns.Insert(1, LocationColumn);
-        else ListColumns.Columns.Remove(LocationColumn);
+        GridViewColumn[] wanted = AtComputer ? [NameColumn, TypeColumn, SpaceColumn]
+            : hits is not null ? [NameColumn, LocationColumn, ModifiedColumn, TypeColumn, SizeColumn]
+            : [NameColumn, ModifiedColumn, TypeColumn, SizeColumn];
+        if (ListColumns.Columns.SequenceEqual(wanted)) return;
+        foreach (var column in ListColumns.Columns.Except(wanted).ToList()) ListColumns.Columns.Remove(column);
+        for (var i = 0; i < wanted.Length; i++)
+            if (!ListColumns.Columns.Contains(wanted[i])) ListColumns.Columns.Insert(i, wanted[i]);
         FitNameColumn();
     }
 
@@ -356,7 +398,7 @@ public partial class MainWindow : Window
 
     void ShowSort()
     {
-        foreach (var (column, title) in new[] { (NameColumn, "名前"), (LocationColumn, "場所"),(ModifiedColumn, "更新日時"), (TypeColumn, "種類"), (SizeColumn, "サイズ") })
+        foreach (var (column, title) in new[] { (NameColumn, "名前"), (LocationColumn, "場所"),(ModifiedColumn, "更新日時"), (TypeColumn, "種類"), (SizeColumn, "サイズ"), (SpaceColumn, "空き容量") })
         {
             var header = (GridViewColumnHeader)column.Header;
             header.Content = title;
@@ -377,13 +419,13 @@ public partial class MainWindow : Window
         if (mode == ViewMode.Details)
         {
             FileList.ItemContainerStyle = (Style)FindResource("FileItem");
-            FileList.ClearValue(ItemsControl.ItemTemplateProperty);
+            FileList.ClearValue(ItemsControl.ItemTemplateSelectorProperty);
             FileList.ClearValue(ItemsControl.ItemsPanelProperty);
             return;
         }
         var kind = mode == ViewMode.Thumbnails ? "Tile" : "Name";
         FileList.ItemContainerStyle = (Style)FindResource(kind + "Item");
-        FileList.ItemTemplate = (DataTemplate)FindResource(kind);
+        FileList.ItemTemplateSelector = new DriveTemplates((DataTemplate)FindResource(kind), (DataTemplate)FindResource("Drive" + kind));
         FileList.ItemsPanel = (ItemsPanelTemplate)FindResource(kind + "s");
     }
 
@@ -601,8 +643,10 @@ public partial class MainWindow : Window
             && Keyboard.Modifiers == ModifierKeys.None && e.ClickCount == 1;
         nameClicked = row is { IsSelected: true } && FileList.SelectedItems.Count == 1 && Keyboard.Modifiers == ModifierKeys.None && e.ClickCount == 1
             && Environment.TickCount64 - activatedAt > 300 // 裏の窓を前に出しただけのクリックでは始めない
-            && OnName(e.OriginalSource, pressedEntry!, e.GetPosition((IInputElement)e.OriginalSource).X);
-        if (!collapseOnRelease) return;
+            && pressedEntry!.Drive is null && OnName(e.OriginalSource, pressedEntry, e.GetPosition((IInputElement)e.OriginalSource).X);
+        // 選択済みの行は Ctrl を押しながらつかむとその場で選択が外れ、運べなくなる。外すのは離すまで待つ
+        toggleOnRelease = row is { IsSelected: true } && Keyboard.Modifiers == ModifierKeys.Control && e.ClickCount == 1;
+        if (!collapseOnRelease && !toggleOnRelease) return;
         row!.Focus();
         e.Handled = true;
     }
@@ -620,9 +664,9 @@ public partial class MainWindow : Window
         }
         if (e.LeftButton != MouseButtonState.Pressed || pressedEntry is null || !Dragged(e) || !Selected.Contains(pressedEntry)) return;
         pressedEntry = null;
-        collapseOnRelease = false;
+        collapseOnRelease = toggleOnRelease = false;
         var data = new DataObject(DataFormats.FileDrop, Selected.Select(x => x.FullPath).ToArray());
-        DragDrop.DoDragDrop(FileList, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        DragDrop.DoDragDrop(FileList, data, DragEffects(Selected.First().FullPath));
         EndDrop();
     }
 
@@ -673,7 +717,7 @@ public partial class MainWindow : Window
 
     async void Crumbs_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || pressedCrumb is null || !Dragged(e)) return;
+        if (e.LeftButton != MouseButtonState.Pressed || pressedCrumb is null || pressedCrumb.FullPath == PathText.Computer || !Dragged(e)) return;
         var folder = pressedCrumb.FullPath;
         pressedCrumb = null;
         e.Handled = true;
@@ -681,14 +725,14 @@ public partial class MainWindow : Window
         // 見張っている間は、その上のフォルダを動かせない
         StopWatching();
         carrying = true;
-        try { DragDrop.DoDragDrop(Crumbs, new DataObject(DataFormats.FileDrop, new[] { folder }), CrumbEffects(folder)); }
+        try { DragDrop.DoDragDrop(Crumbs, new DataObject(DataFormats.FileDrop, new[] { folder }), DragEffects(folder)); }
         finally { carrying = false; }
         EndDrop();
         await AfterCarry(folder);
     }
 
     // ドライブを丸ごとコピーさせない。ブックマーク、タブ、ショートカットには使える
-    static DragDropEffects CrumbEffects(string folder) => Path.GetDirectoryName(folder) is null
+    static DragDropEffects DragEffects(string folder) => Path.GetDirectoryName(folder) is null
         ? DragDropEffects.Link
         : DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link;
 
@@ -761,7 +805,7 @@ public partial class MainWindow : Window
         e.Handled = true;
         DropFrame.Visibility = Visibility.Collapsed;
         Activate(); // 上書きの確認が、渡す側の窓の後ろに隠れないようにする
-        e.Effects = folderDrop.Drop(e, folder, Pointer());
+        e.Effects = folderDrop.Drop(e, folder, Pointer(), Duplicate);
     }
 
     void EndDrop()
@@ -773,9 +817,10 @@ public partial class MainWindow : Window
     void FileList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (collapseOnRelease && pressedEntry is not null) FileList.SelectedItem = pressedEntry;
+        if (toggleOnRelease && pressedEntry is not null) FileList.SelectedItems.Remove(pressedEntry);
         if (nameClicked && pressedEntry is not null) RenameSoon(pressedEntry);
         nameClicked = banding = false;
-        collapseOnRelease = false;
+        collapseOnRelease = toggleOnRelease = false;
         pressedEntry = null;
     }
 
@@ -1171,6 +1216,9 @@ public partial class MainWindow : Window
 
     Func<Task>? FileAction(ModifierKeys modifiers, Key key) => (modifiers, key) switch
     {
+        // ドライブを丸ごと消したりコピーしたりさせない
+        (ModifierKeys.Control, Key.C or Key.X or Key.V or Key.D) or (ModifierKeys.None, Key.F2) when AtComputer =>
+            () => Done(() => ShowMessage("ドライブの一覧では使えない。")),
         (ModifierKeys.Control, Key.C) => () => Done(CopySelected),
         (ModifierKeys.Control | ModifierKeys.Shift, Key.C) => () => Done(() =>
         {
@@ -1199,23 +1247,31 @@ public partial class MainWindow : Window
         await (e.ChangedButton == MouseButton.XButton1 ? GoBack() : GoForward());
     }
 
-    // 別の窓で変えたブックマークと色を取り込む
+    // 別の窓で変えたブックマークと設定を取り込む
     void Window_Activated(object? sender, EventArgs e)
     {
         activatedAt = Environment.TickCount64;
         try
         {
             if (SettingsStore.Stamp == settingsSeen) return;
-            var saved = SettingsStore.Load();
-            settingsSeen = saved.Stamp;
-            if (!saved.Bookmarks.SequenceEqual(bookmarks)) ShowBookmarks(saved.Bookmarks);
-            RecentFolders.Take(saved.Recent);
-            if (!colorChanged) TakeColors(saved);
+            TakeSettings();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             ShowMessage($"設定を読めない: {error.Message}");
         }
+    }
+
+    void TakeSettings()
+    {
+        var saved = SettingsStore.Load();
+        settingsSeen = saved.Stamp;
+        CheckStorage();
+        if (SettingsStore.IsMissing) return; // 読めなかっただけなので、今の見た目を保つ
+        if (!saved.Bookmarks.SequenceEqual(bookmarks)) ShowBookmarks(saved.Bookmarks);
+        RecentFolders.Take(saved.Recent);
+        if (!colorChanged) TakeColors(saved);
+        ShowHidden(saved.ShowHidden);
     }
 
     void Window_Closing(object? sender, CancelEventArgs e)
@@ -1227,11 +1283,13 @@ public partial class MainWindow : Window
         searching.Cancel();
         foreach (var open in tabs) open.DropIndex();
         SaveColor();
+        var place = ReadPlace();
         var bounds = WindowState == WindowState.Normal ? new Rect(0, 0, Width, Height) : RestoreBounds;
         UpdateSettings(s =>
         {
             s.SidebarWidth = SidebarColumn.ActualWidth;
             if (!bounds.IsEmpty) (s.Width, s.Height) = (bounds.Width, bounds.Height);
+            s.Place = place ?? s.Place;
             s.Maximized = WindowState == WindowState.Maximized;
             s.Thumbnails = mode == ViewMode.Thumbnails;
             s.Compact = mode == ViewMode.Compact;

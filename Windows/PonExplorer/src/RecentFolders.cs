@@ -21,6 +21,7 @@ static class RecentFolders
 
     public static void Visit(string folder)
     {
+        if (folder == PathText.Computer) return;
         visited.RemoveAll(v => Same(v, folder));
         visited.Insert(0, folder);
         if (visited.Count > Limit) visited.RemoveAt(Limit);

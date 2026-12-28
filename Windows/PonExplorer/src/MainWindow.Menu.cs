@@ -43,7 +43,7 @@ public partial class MainWindow
 
     ShellMenu ItemMenu(List<Entry> items)
     {
-        var menu = ShellMenu.ForItems(Handle, items.ConvertAll(x => x.FullPath), items.Count == 1 ? ShellMenu.CanRename : 0);
+        var menu = ShellMenu.ForItems(Handle, items.ConvertAll(x => x.FullPath), items is [{ Drive: null }] ? ShellMenu.CanRename : 0);
         var folders = items.Where(x => x.IsFolder).Select(x => x.FullPath).ToList();
         var own = new List<(string, Action?)>();
         if (folders.Count > 0) own.Add(("新しいタブで開く", () => OpenTabs(folders)));
@@ -70,7 +70,7 @@ public partial class MainWindow
                 break;
             default:
                 var cut = menu.Verb(id) == "cut";
-                Run(menu, id, Path.GetDirectoryName(items[0].FullPath) ?? current, at, into: items[0].FullPath);
+                Run(menu, id, Path.GetDirectoryName(items[0].FullPath) ?? items[0].FullPath, at, into: items[0].FullPath);
                 if (cut) MarkCut(items);
                 break;
         }
@@ -100,8 +100,8 @@ public partial class MainWindow
 
     ShellMenu FolderMenu()
     {
-        var menu = ShellMenu.ForFolder(Handle, current);
-        menu.Add(("最新の情報に更新\tF5", async () => await Refresh()), ("貼り付け", CanPaste ? Paste : null));
+        var menu = AtComputer ? ShellMenu.Empty(Handle) : ShellMenu.ForFolder(Handle, current);
+        menu.Add(("最新の情報に更新\tF5", async () => await Refresh()), ("貼り付け", CanPaste && !AtComputer ? Paste : null));
         return menu;
     }
 
@@ -120,6 +120,7 @@ public partial class MainWindow
             ShowMessage("切り取ったファイルが、元の場所にもう無い。");
             return;
         }
+        if (PasteBeside(current)) return;
         using var menu = ShellMenu.ForItems(Handle, [current]);
         if (menu.Find("paste") is > 0 and var id) Run(menu, id, current, Pointer());
         else ShowMessage("ここには貼り付けられない。");
@@ -130,6 +131,37 @@ public partial class MainWindow
     {
         try { return UndoLog.Pasted(Clipboard.GetDataObject(), into); }
         catch (COMException) { return null; }
+    }
+
+    // コピーした物を元と同じフォルダへ貼る時だけ引き受ける
+    bool PasteBeside(string into)
+    {
+        try { return PasteBeside(Clipboard.GetDataObject(), into); }
+        catch (COMException) { return false; }
+    }
+
+    bool PasteBeside(IDataObject? data, string into)
+    {
+        if (data?.GetData(DataFormats.FileDrop) is not string[] paths || CutFiles.IsCut(data) || !paths.Any(p => PathText.IsIn(p, into))) return false;
+        Duplicate(paths, into);
+        return true;
+    }
+
+    List<string> made = []; // 続けて複製した時は、最後にできた物を選ぶ
+
+    async void Duplicate(string[] paths, string into)
+    {
+        try
+        {
+            made = ShellMenu.Copy(Handle, paths, into);
+            UndoLog.Note(UndoLog.Copied);
+        }
+        catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            ShowMessage($"複製できない: {e.Message}");
+            return;
+        }
+        if (SamePath(into, current)) await ReadAndSelect(_ => made);
     }
 
     void RunFolder(ShellMenu menu, int id, ScreenPoint at)
@@ -150,6 +182,7 @@ public partial class MainWindow
             own();
             return;
         }
+        if (menu.Verb(id) == "paste" && PasteBeside(into ?? folder)) return;
         var step = menu.Verb(id) switch
         {
             "paste" => ClipboardStep(into ?? folder),

@@ -36,6 +36,7 @@ public sealed class SearchIndex : IDisposable
     const int Readers = 4;
     const int DirtyLimit = 5000;
 
+    readonly bool showHidden;
     readonly Lock gate = new();
     readonly HashSet<string> dirty = new(StringComparer.OrdinalIgnoreCase);
     readonly CancellationTokenSource stop = new();
@@ -57,9 +58,10 @@ public sealed class SearchIndex : IDisposable
     // 監視のスレッドから呼ばれる
     public Action? Changed { get; set; }
 
-    public SearchIndex(string root)
+    public SearchIndex(string root, bool showHidden = false)
     {
         Root = root;
+        this.showHidden = showHidden;
         watcher = Watch(root); // 読んでいる間の変化も拾えるよう、先に見張る
         Walking = Task.Run(() =>
         {
@@ -191,7 +193,7 @@ public sealed class SearchIndex : IDisposable
     // 開けないフォルダは空として扱う。フォルダ自体が無ければ null
     Entry[]? Read(string folder)
     {
-        try { return [.. Entry.Read(folder, stop.Token, skipLocked: true)]; }
+        try { return [.. Entry.Read(folder, stop.Token, skipLocked: true, showHidden)]; }
         catch (DirectoryNotFoundException) { return null; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { return []; }
     }

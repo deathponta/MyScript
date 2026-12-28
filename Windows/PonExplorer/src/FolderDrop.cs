@@ -39,7 +39,7 @@ sealed class FolderDrop
     {
         Take(e);
         var effect = (int)e.AllowedEffects;
-        if (into is null || !Accepts(into, keys)) into = null;
+        if (into is null or PathText.Computer || !Accepts(into, keys)) into = null;
         if (into != folder)
         {
             Leave();
@@ -53,12 +53,20 @@ sealed class FolderDrop
         return (DragDropEffects)effect != DragDropEffects.Link && paths.Any(p => PathText.Within(into!, p)) ? DragDropEffects.None : (DragDropEffects)effect;
     }
 
-    // 終わるまで戻らない。渡す側のソフトは、戻った直後に元のファイルを片付けることがある
-    public DragDropEffects Drop(DragEventArgs e, string? into, ScreenPoint at)
+    // 終わるまで戻らない。渡す側のソフトは、戻った直後に元のファイルを片付けることがある。
+    // 元と同じフォルダへのコピーは、付ける名前が Windows と違うので duplicate に任せる
+    public DragDropEffects Drop(DragEventArgs e, string? into, ScreenPoint at, Action<string[], string> duplicate)
     {
         // 離した後なので e にはボタンが入っていない。そのまま伝えると、右ボタンのドラッグと見なされてメニューが出る
         var planned = Over(e, into, at, e.KeyStates | button);
         if (planned == DragDropEffects.None) return DragDropEffects.None;
+        if (planned == DragDropEffects.Copy && (button & DragDropKeyStates.RightMouseButton) == 0 && paths.Any(p => PathText.IsIn(p, into!)))
+        {
+            Leave();
+            data = null;
+            duplicate(paths, into!);
+            return DragDropEffects.Copy;
+        }
         // 右ボタンでは、移動かコピーかをこの後のメニューで選ぶ
         var step = planned == DragDropEffects.Move || (button & DragDropKeyStates.RightMouseButton) != 0 ? UndoLog.Moved(paths, into!)
             : planned == DragDropEffects.Copy ? UndoLog.Copied : null;
@@ -88,7 +96,7 @@ sealed class FolderDrop
     bool Accepts(string into, DragDropKeyStates keys) =>
         !paths.Contains(into, StringComparer.OrdinalIgnoreCase)
         && ((keys & (DragDropKeyStates.ControlKey | DragDropKeyStates.RightMouseButton)) != 0
-            || paths.Length == 0 || !paths.All(p => string.Equals(Path.GetDirectoryName(p), into, StringComparison.OrdinalIgnoreCase)));
+            || paths.Length == 0 || !paths.All(p => PathText.IsIn(p, into)));
 
     static IDropTarget? Open(string folder)
     {

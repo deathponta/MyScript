@@ -21,7 +21,7 @@ public partial class MainWindow
     bool updatingSearch;
     (IReadOnlyCollection<string> Select, double? Offset)? restoring; // 結果が出たら戻す選択とスクロール位置
 
-    bool IsDeep => !query.IsEmpty && DeepBox.IsChecked == true;
+    bool IsDeep => !query.IsEmpty && DeepBox.IsChecked == true && !AtComputer; // 全部のドライブを読ませない
 
     IReadOnlyList<Entry> Rows => hits?.Rows ?? entries;
 
@@ -80,7 +80,7 @@ public partial class MainWindow
     {
         searching.Cancel();
         var mine = searching = new CancellationTokenSource();
-        var index = tab.Index ??= new SearchIndex(current);
+        var index = tab.Index ??= new SearchIndex(current, showHidden);
         index.Changed = () => Dispatcher.BeginInvoke(() =>
         {
             if (tab.Index == index && IsDeep && !staleWhileMinimized) searchTimer.Schedule();

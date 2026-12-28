@@ -145,6 +145,18 @@
                          TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" Text="# と 6 桁の 0〜9、A〜F で入力。例: #BFE9D8"/>
               <Button x:Name="ResetPlace" Style="{StaticResource ResetButton}" HorizontalAlignment="Left" Margin="0,12,0,0"
                       Content="この場所を元に戻す" Click="ResetPlace_Click"/>
+              <Rectangle Height="1.5" Margin="0,14,0,12" Fill="{DynamicResource SodaDeep}"/>
+              <CheckBox x:Name="HiddenBox" HorizontalAlignment="Left" Content="隠しファイルを表示" Click="HiddenBox_Click"
+                        Foreground="{DynamicResource Ink}" Background="{StaticResource Ice}" BorderBrush="{DynamicResource SodaDeep}"
+                        ToolTip="隠しフォルダも出す。絵は薄くなる"/>
+              <Rectangle Height="1.5" Margin="0,14,0,12" Fill="{DynamicResource SodaDeep}"/>
+              <TextBlock Text="設定とキャッシュの保存先" FontWeight="Bold" Margin="0,0,0,6"/>
+              <TextBlock x:Name="StorageText" FontSize="13" TextTrimming="CharacterEllipsis"
+                         ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+              <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button x:Name="ChooseStorageButton" Style="{StaticResource ResetButton}" Content="フォルダを選ぶ" Click="ChooseStorage_Click"/>
+                <Button x:Name="ResetStorageButton" Style="{StaticResource ResetButton}" Margin="8,0,0,0" Content="exe の隣に戻す" Click="ResetStorage_Click"/>
+              </StackPanel>
             </StackPanel>
           </Border>
         </Popup>
@@ -360,6 +372,22 @@
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
                       <TextBlock Text="{Binding TypeText}" Foreground="{DynamicResource ListInkSoft}" TextTrimming="CharacterEllipsis"/>
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn x:Name="SpaceColumn" Width="300">
+                  <GridViewColumnHeader Tag="Size"/>
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Width="136" Text="{Binding SpaceText}" Foreground="{DynamicResource ListInkSoft}" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                        <local:SpaceGauge x:Name="Gauge" Height="10" VerticalAlignment="Center" Used="{Binding Used, Mode=OneTime}" Track="{DynamicResource ListLine}" Fill="{StaticResource GaugeFill}" LowFill="{StaticResource Cherry}"/>
+                      </DockPanel>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Total}" Value="0">
+                          <Setter TargetName="Gauge" Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                      </DataTemplate.Triggers>
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>

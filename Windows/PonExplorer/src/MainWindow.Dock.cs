@@ -14,7 +14,7 @@ public sealed record TabParcel(string Folder, string[] Back, string[] Forward, s
 // タブを別の窓のタブ列へ入れる。窓は別々に起動した PonExplorer のこともあるので、ウィンドウメッセージで渡す
 public partial class MainWindow
 {
-    const int CopyData = 0x4A, ClipboardChanged = 0x31D;
+    const int CopyData = 0x4A, ClipboardChanged = 0x31D, DeviceChange = 0x219, DeviceArrived = 0x8000, DeviceGone = 0x8004;
     const uint RootWindow = 2, AbortIfHung = 2;
     const uint HoverWait = 100, DropWait = 3000;
 
@@ -111,6 +111,7 @@ public partial class MainWindow
             CutFiles.DropStale();
             FileList.ShowCut();
         }
+        if (message == DeviceChange && wParam is DeviceArrived or DeviceGone && AtComputer) ScheduleReload();
         if (message != CopyData) return 0;
         var data = Marshal.PtrToStructure<CopyDataStruct>(lParam);
         if (data.Kind != (IntPtr)DockMessage || data.Size <= 0) return 0;
@@ -168,7 +169,7 @@ public partial class MainWindow
         };
         tabs.Insert(Math.Min(index, tabs.Count), added);
         // 選択、フィルタ、スクロール位置は、一覧が無いと戻せない
-        try { added.Entries = await Task.Run(() => Entry.Read(added.Folder, CancellationToken.None)); }
+        try { added.Entries = await Task.Run(() => Entry.Read(added.Folder, CancellationToken.None, showHidden: showHidden)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { } // 表に出した時に理由を出す
         if (tabs.Contains(added)) TabStrip.SelectedItem = added;
     }

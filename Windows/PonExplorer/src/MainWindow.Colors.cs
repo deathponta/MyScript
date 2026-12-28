@@ -180,6 +180,7 @@ public partial class MainWindow
     void SettingsPopup_Opened(object? sender, EventArgs e)
     {
         SettingsButton.IsHitTestVisible = false;
+        ShowStorage();
         ColorCube.Focus();
     }
 

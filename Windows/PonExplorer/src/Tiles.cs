@@ -189,17 +189,19 @@ public sealed class FileListView : ListView
 
     public ScrollViewer? Scroll => FindScroll(this);
 
-    // 切り取った物の行に付ける印。中の絵まで届いて薄くなる (Theme.xaml)
-    public static readonly DependencyProperty IsCutProperty = DependencyProperty.RegisterAttached("IsCut", typeof(bool), typeof(FileListView),
+    // 切り取った物と隠しファイルの行に付ける印。中の絵まで届いて薄くなる (Theme.xaml)
+    public static readonly DependencyProperty IsFaintProperty = DependencyProperty.RegisterAttached("IsFaint", typeof(bool), typeof(FileListView),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
 
-    public static bool GetIsCut(DependencyObject at) => (bool)at.GetValue(IsCutProperty);
-    public static void SetIsCut(DependencyObject at, bool value) => at.SetValue(IsCutProperty, value);
+    public static bool GetIsFaint(DependencyObject at) => (bool)at.GetValue(IsFaintProperty);
+    public static void SetIsFaint(DependencyObject at, bool value) => at.SetValue(IsFaintProperty, value);
+
+    static bool Faint(Entry entry) => entry.IsHidden || CutFiles.Has(entry.FullPath);
 
     protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
     {
         base.PrepareContainerForItemOverride(element, item);
-        SetIsCut(element, item is Entry entry && CutFiles.Has(entry.FullPath));
+        SetIsFaint(element, item is Entry entry && Faint(entry));
     }
 
     // 画面に出ている行だけを塗り直す。他の行は、出てくる時に決まる
@@ -209,7 +211,7 @@ public sealed class FileListView : ListView
     {
         if (at is ListViewItem { Content: Entry entry })
         {
-            SetIsCut(at, CutFiles.Has(entry.FullPath));
+            SetIsFaint(at, Faint(entry));
             return;
         }
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++) ShowCut(VisualTreeHelper.GetChild(at, i));

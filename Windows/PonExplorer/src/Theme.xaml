@@ -47,6 +47,7 @@
   <SolidColorBrush x:Key="ListHover" Color="#E5F3FF"/>
   <SolidColorBrush x:Key="ListSelected" Color="#CCE8FF"/>
   <SolidColorBrush x:Key="ListEdge" Color="#99D1FF"/>
+  <SolidColorBrush x:Key="GaugeFill" Color="#26A0DA"/>
   <SolidColorBrush x:Key="ListIdle" Color="#D9D9D9"/>
   <SolidColorBrush x:Key="ListLine" Color="#E5E5E5"/>
   <Style x:Key="ListFocus" TargetType="Control">
@@ -427,13 +428,15 @@
 
   <Style TargetType="CheckBox">
     <Setter Property="Foreground" Value="{DynamicResource BoxInk}"/>
+    <Setter Property="Background" Value="{DynamicResource BoxBack}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BoxEdge}"/>
     <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent">
-            <Border x:Name="Box" Width="17" Height="17" CornerRadius="5.5" Background="{DynamicResource BoxBack}"
-                    BorderBrush="{DynamicResource BoxEdge}" BorderThickness="1.8">
+            <Border x:Name="Box" Width="17" Height="17" CornerRadius="5.5" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1.8">
               <Path x:Name="Check" Visibility="Hidden" Data="M0,3.5 L3,6.5 L8.5,0" Stroke="{StaticResource Ice}" StrokeThickness="2.2"
                     StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
@@ -567,17 +570,17 @@
     <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
   </Style>
 
-  <!-- 切り取った物の絵は薄く出す -->
+  <!-- 切り取った物と隠しファイルの絵は薄く出す -->
   <Style TargetType="local:ShellIcon">
     <Style.Triggers>
-      <Trigger Property="local:FileListView.IsCut" Value="True">
+      <Trigger Property="local:FileListView.IsFaint" Value="True">
         <Setter Property="Opacity" Value="0.45"/>
       </Trigger>
     </Style.Triggers>
   </Style>
   <Style TargetType="local:Thumbnail">
     <Style.Triggers>
-      <Trigger Property="local:FileListView.IsCut" Value="True">
+      <Trigger Property="local:FileListView.IsFaint" Value="True">
         <Setter Property="Opacity" Value="0.45"/>
       </Trigger>
     </Style.Triggers>
@@ -632,6 +635,19 @@
                  TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
     </StackPanel>
   </DataTemplate>
+  <DataTemplate x:Key="DriveTile">
+    <StackPanel ToolTip="{Binding DriveHint, Mode=OneTime}">
+      <Grid Height="112">
+        <local:Thumbnail Width="112" Height="88" VerticalAlignment="Top"/>
+        <StackPanel VerticalAlignment="Bottom">
+          <local:SpaceGauge Width="104" Height="7" Used="{Binding Used, Mode=OneTime}" Track="{DynamicResource ListLine}" Fill="{StaticResource GaugeFill}" LowFill="{StaticResource Cherry}"/>
+          <TextBlock Text="{Binding SpaceText, Mode=OneTime}" FontSize="11" Foreground="{DynamicResource ListInkSoft}" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+      </Grid>
+      <TextBlock Text="{Binding Name}" LineHeight="16" LineStackingStrategy="BlockLineHeight" MaxHeight="32" Margin="0,4,0,0"
+                 TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+    </StackPanel>
+  </DataTemplate>
   <Style x:Key="TileItem" TargetType="ListViewItem">
     <Setter Property="FocusVisualStyle" Value="{StaticResource ListFocus}"/>
     <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
@@ -676,6 +692,13 @@
   </ItemsPanelTemplate>
   <DataTemplate x:Key="Name">
     <DockPanel ToolTip="{Binding FullPath, Mode=OneWay}">
+      <local:ShellIcon Width="16" Height="16" Margin="0,0,5,0" Stamp="{Binding ModifiedUtc, Mode=OneWay}"/>
+      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    </DockPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="DriveName">
+    <DockPanel ToolTip="{Binding DriveHint, Mode=OneTime}">
+      <local:SpaceGauge DockPanel.Dock="Right" Width="56" Height="8" Margin="6,0,2,0" VerticalAlignment="Center" Used="{Binding Used, Mode=OneTime}" Track="{DynamicResource ListLine}" Fill="{StaticResource GaugeFill}" LowFill="{StaticResource Cherry}"/>
       <local:ShellIcon Width="16" Height="16" Margin="0,0,5,0" Stamp="{Binding ModifiedUtc, Mode=OneWay}"/>
       <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
     </DockPanel>

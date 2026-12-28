@@ -62,7 +62,7 @@ public partial class MainWindow
         StopWatching();
         touched.Clear();
         staleWhileMinimized = false;
-        if (carrying) return;
+        if (carrying || AtComputer) return;
         try
         {
             var next = new FileSystemWatcher(folder) { NotifyFilter = WatchedChanges };

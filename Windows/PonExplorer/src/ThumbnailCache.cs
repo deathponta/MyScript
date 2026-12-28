@@ -7,18 +7,22 @@ using System.Windows.Media.Imaging;
 
 namespace PonExplorer;
 
-// exe の隣の local.cache に絵を WebP で置く。名前は元ファイルのパス・サイズ・更新日時から決まるので、元が変われば別の名前になる。
-// Thumbnails の作業スレッドだけが触る
+// 設定と同じ保存先の local.cache に絵を WebP で置く。名前は元ファイルのパス・サイズ・更新日時から決まるので、元が変われば別の名前になる。
+// Collect の他は、Thumbnails の作業スレッドだけが触る
 static class ThumbnailCache
 {
     const float Quality = 70;
     const int KeepFiles = 3000;
     const int DropAtOnce = 300; // 上限に着くたびにフォルダを調べ直さなくて済むよう、まとめて消す
 
-    static readonly string Folder = Path.Combine(SettingsStore.Folder, "local.cache");
+    static readonly string[] Libraries = ["libsharpyuv.dll", "libwebp.dll"]; // 後ろが前を使う
+
+    static string Folder => FolderIn(SettingsStore.Folder);
     static readonly Lazy<bool> Ready = new(LoadLibrary);
 
-    static int files = -1;
+    static readonly Lock Collecting = new();
+
+    static volatile int files = -1;
 
     public static BitmapSource? Load(ThumbnailKey key)
     {
@@ -40,8 +44,10 @@ static class ThumbnailCache
         try
         {
             if (!Ready.Value || Encode(picture) is not { } webp) return;
-            if (files < 0) files = Directory.EnumerateFiles(Folder, "*.webp").Count();
+            if (SettingsStore.IsMissing) return;
+            if (files < 0) files = !Directory.Exists(Folder) ? 0 : Directory.EnumerateFiles(Folder, "*.webp").Count();
             if (files >= KeepFiles) DropOldest();
+            Directory.CreateDirectory(Folder); // 途中で保存先が変わると、まだ無い
             File.WriteAllBytes(FileOf(key), webp);
             files++;
         }
@@ -65,6 +71,35 @@ static class ThumbnailCache
         var all = new DirectoryInfo(Folder).GetFiles("*.webp");
         foreach (var file in all.OrderBy(f => f.LastWriteTimeUtc).Take(all.Length - KeepFiles + DropAtOnce)) file.Delete();
         files = Math.Min(all.Length, KeepFiles - DropAtOnce);
+    }
+
+    static string FolderIn(string place) => Path.Combine(place, "local.cache");
+
+    // 前の保存先に残っている絵を、今の保存先へ移す。使用中の libwebp は消せないので、残った時は次の起動でまた試す
+    public static void Collect()
+    {
+        // 続けて保存先を変えた時、移している途中の場所を空と見なさないよう、1 回ずつ行う
+        using var _ = Collecting.EnterScope();
+        foreach (var place in SettingsStore.Waiting())
+        {
+            if (SettingsStore.IsMissing) return;
+            var (from, to) = (FolderIn(place), Folder);
+            // 外してあるドライブは、次につないだ時に片付ける
+            if (!Directory.Exists(Path.GetPathRoot(place))) continue;
+            try
+            {
+                if (Directory.Exists(from) && !from.Equals(to, StringComparison.OrdinalIgnoreCase))
+                {
+                    Directory.CreateDirectory(to);
+                    foreach (var path in Directory.GetFiles(from, "*.webp")) File.Move(path, Path.Combine(to, Path.GetFileName(path)), true);
+                    foreach (var name in Libraries) File.Delete(Path.Combine(from, name));
+                    if (!Directory.EnumerateFileSystemEntries(from).Any()) Directory.Delete(from);
+                }
+                SettingsStore.Collected(place);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            files = -1; // 数え直す
+        }
     }
 
     static string FileOf(ThumbnailKey key) => Path.Combine(Folder,
@@ -111,8 +146,9 @@ static class ThumbnailCache
     {
         try
         {
+            if (SettingsStore.IsMissing) return false;
             Directory.CreateDirectory(Folder);
-            foreach (var name in new[] { "libsharpyuv.dll", "libwebp.dll" }) // 後ろが前を使う
+            foreach (var name in Libraries)
             {
                 using var embedded = typeof(ThumbnailCache).Assembly.GetManifestResourceStream(name)!;
                 var bytes = new byte[embedded.Length];

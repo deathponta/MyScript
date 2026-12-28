@@ -229,6 +229,21 @@ sealed class ShellMenu : IDisposable
         }
     });
 
+    // into にある物は「_copy」を付けて複製し、他の場所の物は同じ名前でコピーする。できる物のパスを返す
+    public static List<string> Copy(IntPtr window, IEnumerable<string> paths, string into)
+    {
+        var plan = new List<(string From, string Name)>();
+        foreach (var path in paths)
+            plan.Add((path, PathText.IsIn(path, into)
+                ? PathText.CopyName(Path.GetFileName(path), Directory.Exists(path), name => Path.Exists(Path.Combine(into, name)) || plan.Exists(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+                : Path.GetFileName(path)));
+        Work(window, 0, work =>
+        {
+            foreach (var (from, name) in plan) work.CopyItem(Item(from), Item(into), name, IntPtr.Zero);
+        });
+        return plan.ConvertAll(p => Path.Combine(into, p.Name));
+    }
+
     static void Work(IntPtr window, uint flags, Action<IFileOperation> plan)
     {
         var work = (IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("3ad05575-8857-4850-9277-11b85bdb8e09"))!)!;
@@ -351,7 +366,7 @@ sealed class ShellMenu : IDisposable
         void RenameItems();
         void MoveItem(IShellItem item, IShellItem folder, [MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr sink);
         void MoveItems();
-        void CopyItem();
+        void CopyItem(IShellItem item, IShellItem folder, [MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr sink);
         void CopyItems();
         void DeleteItem(IShellItem item, IntPtr sink);
         void DeleteItems();

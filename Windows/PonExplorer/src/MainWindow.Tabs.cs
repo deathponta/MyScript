@@ -23,8 +23,6 @@ public partial class MainWindow
     bool draggingTab;
     bool tearingTab;
 
-    static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-
     void RestoreTabs(string? requested, Settings settings)
     {
         foreach (var folder in settings.Tabs.Where(f => !string.IsNullOrEmpty(f))) tabs.Add(new Tab(folder));
@@ -34,7 +32,7 @@ public partial class MainWindow
             active = tabs.FirstOrDefault(t => SamePath(t.Folder, asked));
             if (active is null) tabs.Add(active = new Tab(asked));
         }
-        if (active is null) tabs.Add(active = new Tab(Home));
+        if (active is null) tabs.Add(active = new Tab(PathText.Computer));
         TabStrip.SelectedItem = active;
     }
 
@@ -72,7 +70,7 @@ public partial class MainWindow
         if (show) TabStrip.SelectedItem = added;
     }
 
-    void NewTab() => OpenTab(Home, true, tabs.Count);
+    void NewTab() => OpenTab(PathText.Computer, true, tabs.Count);
 
     void DuplicateTab(Tab source)
     {
@@ -241,7 +239,7 @@ public partial class MainWindow
 
     async void OpenDropped(string[] paths, int index)
     {
-        var folders = await Task.Run(() => paths.Where(Directory.Exists).ToList());
+        var folders = await Task.Run(() => paths.Where(p => p == PathText.Computer || Directory.Exists(p)).ToList());
         if (folders.Count == 0)
         {
             ShowMessage(paths.Length == 1 ? $"フォルダとして開けない: {paths[0]}" : "フォルダが入っていない。タブで開けるのはフォルダだけ。");
