@@ -25,13 +25,21 @@ public sealed class Tab(string folder) : INotifyPropertyChanged
     public Stack<string> Back { get; init; } = new();
     public Stack<string> Forward { get; init; } = new();
     public string? Extension { get; set; }
+    public string Search { get; set; } = "";
+    public SearchIndex? Index { get; set; }
 
     // 別のタブを見ている間の控え。Entries が null なら、まだ一度も読んでいない
     public List<Entry>? Entries { get; set; }
-    public List<string> Selection { get; set; } = [];
+    public IReadOnlyCollection<string> Selection { get; set; } = [];
     public double Offset { get; set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public void DropIndex()
+    {
+        Index?.Dispose();
+        Index = null;
+    }
 }
 
 // 枚数が増えるとタブを縮め、必ず 1 段に収める

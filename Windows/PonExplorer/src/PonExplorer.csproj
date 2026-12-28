@@ -13,6 +13,17 @@
     <SatelliteResourceLanguages>ja</SatelliteResourceLanguages>
   </PropertyGroup>
 
+  <!-- サムネイルを WebP にする libwebp。exe に埋め込み、使う時に local.cache へ置く -->
+  <ItemGroup>
+    <PackageReference Include="Imazen.WebP.NativeRuntime.win-x64" Version="1.6.1" GeneratePathProperty="true" ExcludeAssets="all"/>
+  </ItemGroup>
+  <Target Name="EmbedWebP" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <EmbeddedResource Include="$(PkgImazen_WebP_NativeRuntime_win-x64)\runtimes\win-x64\native\libsharpyuv.dll" LogicalName="libsharpyuv.dll"/>
+      <EmbeddedResource Include="$(PkgImazen_WebP_NativeRuntime_win-x64)\runtimes\win-x64\native\libwebp.dll" LogicalName="libwebp.dll"/>
+    </ItemGroup>
+  </Target>
+
   <!-- dotnet publish で exe をフォルダ直下に出す -->
   <PropertyGroup>
     <PublishSingleFile>true</PublishSingleFile>

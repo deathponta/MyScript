@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -6,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace PonExplorer;
 
@@ -21,8 +23,6 @@ public partial class MainWindow
     bool draggingTab;
     bool tearingTab;
 
-    static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-
     void RestoreTabs(string? requested, Settings settings)
     {
         foreach (var folder in settings.Tabs.Where(f => !string.IsNullOrEmpty(f))) tabs.Add(new Tab(folder));
@@ -32,7 +32,7 @@ public partial class MainWindow
             active = tabs.FirstOrDefault(t => SamePath(t.Folder, asked));
             if (active is null) tabs.Add(active = new Tab(asked));
         }
-        if (active is null) tabs.Add(active = new Tab(Home));
+        if (active is null) tabs.Add(active = new Tab(PathText.Computer));
         TabStrip.SelectedItem = active;
     }
 
@@ -40,9 +40,11 @@ public partial class MainWindow
     async Task SwitchTo(Tab next)
     {
         if (next == tab) return;
-        tab.Selection = Selected.Select(e => e.FullPath).ToList();
-        tab.Offset = ListScroll?.VerticalOffset ?? 0;
+        (tab.Selection, var offset) = KeptPlace();
+        tab.Offset = offset ?? 0;
+        StopSearch();
         loading.Cancel();
+        moves++;
         moving = null;
 
         tab = next;
@@ -57,6 +59,8 @@ public partial class MainWindow
         }
         FileList.Focus();
         await Reload();
+        // 初めて読んだ時だけ数える。開いてあるタブの行き来では並べ替えない
+        if (cached is null && tab == next && next.Entries is not null) RecentFolders.Visit(next.Folder);
     }
 
     void OpenTab(string folder, bool show, int? index = null)
@@ -66,7 +70,7 @@ public partial class MainWindow
         if (show) TabStrip.SelectedItem = added;
     }
 
-    void NewTab() => OpenTab(Home, true, tabs.Count);
+    void NewTab() => OpenTab(PathText.Computer, true, tabs.Count);
 
     void DuplicateTab(Tab source)
     {
@@ -88,6 +92,7 @@ public partial class MainWindow
         RemoveTab(target);
         target.Entries = null;
         target.Extension = null;
+        target.DropIndex();
         closedTabs.Add((target, index));
         if (closedTabs.Count > ClosedLimit) closedTabs.RemoveAt(0);
     }
@@ -128,11 +133,11 @@ public partial class MainWindow
         _ => null,
     };
 
-    // 中ボタン: タブなら閉じ、フォルダなら裏で開く
+    // 中ボタン: タブなら閉じ、フォルダなら新しいタブで開いて切り替える
     bool MiddleClick(object source)
     {
         var folder = "";
-        switch ((source as FrameworkElement)?.DataContext)
+        switch (CrumbAt(source) ?? (source as FrameworkElement)?.DataContext)
         {
             case Tab target:
                 CloseTab(target);
@@ -142,7 +147,7 @@ public partial class MainWindow
             case Crumb crumb: folder = crumb.FullPath; break;
         }
         if (folder.Length == 0) return false;
-        OpenTab(folder, false);
+        OpenTab(folder, true);
         return true;
     }
 
@@ -162,17 +167,103 @@ public partial class MainWindow
         foreach (var other in tabs.Where(t => t != keep).ToList()) CloseTab(other);
     }
 
-    void OpenSelectedInTab_Click(object sender, RoutedEventArgs e)
+    // ---- フォルダは落とすと新しいタブで開き、ファイルはそのタブのフォルダへ入る ----
+
+    readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    Tab? hoverTab;
+    bool hoverLeft;
+
+    void TabBar_DragOver(object sender, DragEventArgs e)
     {
-        foreach (var folder in Selected.Where(x => x.IsFolder).Reverse().ToList()) OpenTab(folder.FullPath, false);
+        e.Handled = true;
+        var row = RowOf<ListBoxItem>(e.OriginalSource);
+        var over = row?.DataContext as Tab;
+        if (IntoTab(e))
+        {
+            ShowDockLine(null);
+            OverFolder(e, over?.Folder, row, TabBar);
+            HoverTab(e.Effects != DragDropEffects.None || e.Data.GetDataPresent(DataFormats.FileDrop) ? over : null);
+            return;
+        }
+        EndDrop();
+        HoverTab(e.Data.GetDataPresent(DataFormats.FileDrop) ? over : null);
+        e.Effects = DropEffect(e);
+        ShowDockLine(e.Effects == DragDropEffects.None || tabs.Count == 0 ? null : TabSlot(e.GetPosition(TabStrip).X));
     }
 
-    void OpenBookmarkInTab_Click(object sender, RoutedEventArgs e)
+    // ドラッグしたまま載せているタブへ切り替える。中の文字と絵をまたぐたびに DragLeave が来るので、そこでは計り直さない
+    void HoverTab(Tab? over)
     {
-        if (pressedBookmark is not null) OpenTab(pressedBookmark.FullPath, false);
+        hoverLeft = false;
+        if (over == tab) over = null;
+        if (over == hoverTab) return;
+        hoverTab = over;
+        hoverTimer.Stop();
+        if (over is not null) hoverTimer.Start();
     }
 
-    // ---- タブの並べ替えと引き出し ----
+    void HoverTimer_Tick(object? sender, EventArgs e)
+    {
+        var over = hoverLeft ? null : hoverTab;
+        HoverTab(null);
+        if (over is not null && tabs.Contains(over)) TabStrip.SelectedItem = over;
+    }
+
+    // ファイルだけならタブのフォルダへ入れる。フォルダとブックマークは新しいタブで開く
+    bool IntoTab(DragEventArgs e) =>
+        e.Data.GetDataPresent(DataFormats.FileDrop) ? folderDrop.OnlyFiles(e) : !e.Data.GetDataPresent(BookmarkFormat);
+
+    void TabBar_DragLeave(object sender, DragEventArgs e)
+    {
+        hoverLeft = true;
+        ShowDockLine(null);
+        EndDrop();
+    }
+
+    void TabBar_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        ShowDockLine(null);
+        HoverTab(null);
+        if (tabs.Count == 0) return;
+        if (IntoTab(e))
+        {
+            DropInto(e, (RowOf<ListBoxItem>(e.OriginalSource)?.DataContext as Tab)?.Folder);
+            return;
+        }
+        var index = TabSlot(e.GetPosition(TabStrip).X);
+        string[] paths = e.Data.GetData(BookmarkFormat) is string bookmark ? [bookmark] : e.Data.GetData(DataFormats.FileDrop) as string[] ?? [];
+        // 渡す側を待たせたまま画面を作り替えない
+        if (paths.Length > 0) Dispatcher.BeginInvoke(() => OpenDropped(paths, index));
+    }
+
+    async void OpenDropped(string[] paths, int index)
+    {
+        var folders = await Task.Run(() => paths.Where(p => p == PathText.Computer || Directory.Exists(p)).ToList());
+        if (folders.Count == 0)
+        {
+            ShowMessage(paths.Length == 1 ? $"フォルダとして開けない: {paths[0]}" : "フォルダが入っていない。タブで開けるのはフォルダだけ。");
+            return;
+        }
+        index = Math.Min(index, tabs.Count);
+        for (var i = 0; i < folders.Count; i++) OpenTab(folders[i], false, index + i);
+        TabStrip.SelectedIndex = index;
+    }
+
+    // ---- ホイールで切り替え ----
+
+    int tabWheel;
+
+    void TabBar_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        // フィルタの一覧は、自分でスクロールさせる
+        if (FilterBox.IsMouseOver || FilterBox.IsDropDownOpen) return;
+        e.Handled = true;
+        if (pressedTab is not null) return;
+        TabStrip.SelectedIndex = Math.Clamp(TabStrip.SelectedIndex - WheelSteps(ref tabWheel, e.Delta), 0, tabs.Count - 1);
+    }
+
+    // ---- タブの並べ替えと引き出し。別の窓へ入れる処理は MainWindow.Dock.cs ----
 
     void TabStrip_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -191,9 +282,10 @@ public partial class MainWindow
         draggingTab |= Dragged(e);
         if (!draggingTab) return;
         var at = e.GetPosition(TabBar);
+        FindDock(TabBar.PointToScreen(at));
         tearingTab = IsOutside(at);
         ShowGhost(at);
-        if (!tearingTab) MoveTab(pressedTab, e.GetPosition(TabStrip).X);
+        if (!tearingTab && dockTarget == IntPtr.Zero) MoveTab(pressedTab, e.GetPosition(TabStrip).X);
     }
 
     // 1 枚しか無い窓から引き出しても、同じ窓が出来るだけなので何もしない
@@ -205,13 +297,22 @@ public partial class MainWindow
         TabGhost.DataContext = pressedTab;
         TabGhost.HorizontalOffset = at.X + 14;
         TabGhost.VerticalOffset = at.Y + 14;
-        TabGhost.IsOpen = tearingTab;
+        TabGhostHint.Text = dockTarget != IntPtr.Zero ? "離すとこのウィンドウに入る" : "離すと新しいウィンドウで開く";
+        TabGhost.IsOpen = tearingTab || dockTarget != IntPtr.Zero;
     }
 
     // 履歴、フィルタ、選択、スクロール位置はタブが持っているので、そのまま新しい窓へ移る
     MainWindow TearOff(Tab target, Point screen)
     {
         RemoveTab(target);
+        return ShowWindow(target, screen);
+    }
+
+    // 元の窓と重なって隠れないよう、少しずらして出す
+    void OpenWindow(string folder) => ShowWindow(new Tab(folder), PointToScreen(new Point(130, 60)));
+
+    MainWindow ShowWindow(Tab target, Point screen)
+    {
         var size = WindowState == WindowState.Normal ? new Size(Width, Height) : RestoreBounds.Size;
         var window = new MainWindow(null, target)
         {
@@ -224,7 +325,8 @@ public partial class MainWindow
         window.SidebarColumn.Width = new GridLength(SidebarColumn.ActualWidth);
         (window.sortColumn, window.sortDescending) = (sortColumn, sortDescending);
         window.ShowSort();
-        window.ShowView(thumbnails);
+        window.DeepBox.IsChecked = DeepBox.IsChecked;
+        window.ShowView(mode);
         // 倍率の違うモニターへ落としてもずれないよう、画素の座標で置く。タブがポインターの真下に来る
         window.SourceInitialized += (_, _) =>
         {
@@ -250,10 +352,12 @@ public partial class MainWindow
 
     void TabStrip_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        var torn = tearingTab ? pressedTab : null;
+        var (moved, tear, dock) = (pressedTab, tearingTab, dockTarget);
         var screen = TabBar.PointToScreen(e.GetPosition(TabBar));
         TabStrip.ReleaseMouseCapture();
-        if (torn is not null && tabs.Contains(torn)) TearOff(torn, screen);
+        if (moved is null || !tabs.Contains(moved)) return;
+        if (dock != IntPtr.Zero && DockInto(dock, moved, screen)) SetForegroundWindow(dock);
+        else if (tear) TearOff(moved, screen);
     }
 
     void TabStrip_LostMouseCapture(object sender, MouseEventArgs e)
@@ -262,6 +366,7 @@ public partial class MainWindow
         pressedTab = null;
         draggingTab = false;
         tearingTab = false;
+        LeaveDock();
         TabGhost.IsOpen = false;
     }
 
