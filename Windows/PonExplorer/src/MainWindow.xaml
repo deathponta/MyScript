@@ -156,6 +156,8 @@
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                 <Button x:Name="ChooseStorageButton" Style="{StaticResource ResetButton}" Content="フォルダを選ぶ" Click="ChooseStorage_Click"/>
                 <Button x:Name="ResetStorageButton" Style="{StaticResource ResetButton}" Margin="8,0,0,0" Content="exe の隣に戻す" Click="ResetStorage_Click"/>
+                <Button x:Name="InfoButton" Style="{StaticResource ResetButton}" Margin="8,0,0,0"
+                        Content="info" Click="InfoButton_Click" ToolTip="バージョンを表示" AutomationProperties.Name="バージョンを表示"/>
               </StackPanel>
             </StackPanel>
           </Border>

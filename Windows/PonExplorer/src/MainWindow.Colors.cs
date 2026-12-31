@@ -176,6 +176,9 @@ public partial class MainWindow
 
     void SettingsButton_Click(object sender, RoutedEventArgs e) => SettingsPopup.IsOpen = true;
 
+    void InfoButton_Click(object sender, RoutedEventArgs e) =>
+        MessageBox.Show(this, $"PonExplorer {AppVersion.Text}", "PonExplorer");
+
     // 開いている間にボタンを押した時、閉じてすぐ開き直すのを防ぐ
     void SettingsPopup_Opened(object? sender, EventArgs e)
     {
