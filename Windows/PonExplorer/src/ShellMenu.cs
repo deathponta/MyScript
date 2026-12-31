@@ -213,13 +213,15 @@ sealed class ShellMenu : IDisposable
     public static void Rename(IntPtr window, string path, string name) => Work(window, 0, work => work.RenameItem(Item(path), name, IntPtr.Zero));
 
     // ごみ箱へ送る。ごみ箱の無い場所では、完全に消してよいか Windows が聞く
-    public static void Recycle(IntPtr window, IEnumerable<string> paths) => Work(window, RecycleOnDelete | WarnIfPermanent, work =>
+    // 削除が長い間続く時に進み具合を出す Windows の画面は、別スレッドで動かす。
+    // UI スレッドで待つと、画面の入力がその間受け付けなくなる
+    public static Task RecycleAsync(IntPtr window, IEnumerable<string> paths) => WorkAsync(window, RecycleOnDelete | WarnIfPermanent, work =>
     {
         foreach (var path in paths) work.DeleteItem(Item(path), IntPtr.Zero);
     });
 
     // 動いた物を、元のフォルダの元の名前へ戻す。先に別の物がある時は Windows が聞く
-    public static void Restore(IntPtr window, IEnumerable<Change> changes) => Work(window, 0, work =>
+    public static Task RestoreAsync(IntPtr window, IEnumerable<Change> changes) => WorkAsync(window, 0, work =>
     {
         foreach (var (from, to, _) in changes)
         {
@@ -230,14 +232,14 @@ sealed class ShellMenu : IDisposable
     });
 
     // into にある物は「_copy」を付けて複製し、他の場所の物は同じ名前でコピーする。できる物のパスを返す
-    public static List<string> Copy(IntPtr window, IEnumerable<string> paths, string into)
+    public static async Task<List<string>> CopyAsync(IntPtr window, IEnumerable<string> paths, string into)
     {
         var plan = new List<(string From, string Name)>();
         foreach (var path in paths)
             plan.Add((path, PathText.IsIn(path, into)
                 ? PathText.CopyName(Path.GetFileName(path), Directory.Exists(path), name => Path.Exists(Path.Combine(into, name)) || plan.Exists(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
                 : Path.GetFileName(path)));
-        Work(window, 0, work =>
+        await WorkAsync(window, 0, work =>
         {
             foreach (var (from, name) in plan) work.CopyItem(Item(from), Item(into), name, IntPtr.Zero);
         });
@@ -252,6 +254,21 @@ sealed class ShellMenu : IDisposable
         plan(work);
         var result = work.PerformOperations();
         if (!Cancelled(result)) Marshal.ThrowExceptionForHR(result);
+    }
+
+    // PerformOperations は呼び出し側で終わるまで戻らない。進み具合の画面が出る間は
+    // UI スレッドを止めないよう、STA スレッドで動かし、終わるまで待たずに返す
+    static Task WorkAsync(IntPtr window, uint flags, Action<IFileOperation> plan)
+    {
+        var done = new TaskCompletionSource();
+        var thread = new Thread(() =>
+        {
+            try { Work(window, flags, plan); done.TrySetResult(); }
+            catch (Exception e) { done.TrySetException(e); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return done.Task;
     }
 
     public static bool ShowProperties(IntPtr window, string path) => SHObjectProperties(window, FilePath, path, null);

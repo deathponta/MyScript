@@ -571,19 +571,24 @@ public partial class MainWindow : Window
         return data;
     }
 
+    bool deleting; // 削除の間は、同じ物をもう一度送らない
+
     async Task DeleteSelected()
     {
+        if (deleting) return;
         var paths = Selected.Select(e => e.FullPath).ToList();
         if (paths.Count == 0) return;
+        deleting = true;
         try
         {
-            ShellMenu.Recycle(Handle, paths);
+            await ShellMenu.RecycleAsync(Handle, paths);
             UndoLog.Note(UndoLog.Deleted(paths));
         }
         catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             ShowMessage($"削除できない: {e.Message}");
         }
+        finally { deleting = false; }
         await Reload();
     }
 

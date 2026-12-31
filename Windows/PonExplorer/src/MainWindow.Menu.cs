@@ -153,7 +153,7 @@ public partial class MainWindow
     {
         try
         {
-            made = ShellMenu.Copy(Handle, paths, into);
+            made = await ShellMenu.CopyAsync(Handle, paths, into);
             UndoLog.Note(UndoLog.Copied);
         }
         catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException)
@@ -382,7 +382,7 @@ public partial class MainWindow
         // 開いているフォルダごと戻す時は、見張ったままだと動かせない
         var around = ready.Find(c => PathText.Within(current, c.To));
         if (around is not null) StopWatching();
-        try { ShellMenu.Restore(Handle, ready); }
+        try { await ShellMenu.RestoreAsync(Handle, ready); }
         catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             ShowMessage($"{step.Name}を元に戻せない: {e.Message}");
