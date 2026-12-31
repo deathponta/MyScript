@@ -122,6 +122,16 @@ public partial class MainWindow : Window
         if (moving == mine) moving = null;
         if (loaded is null) return false;
 
+        // 履歴の行き来(record=false)や今のフォルダの読み直しでは切り替えない。通常の開きだけ既存タブへ切り替える
+        if (record && !SamePath(current, folder) && ExistingTab(folder, tab) is { } existing)
+        {
+            existing.Entries = loaded;
+            if (select is not null) existing.Selection = [select];
+            TabStrip.SelectedItem = existing;
+            RecentFolders.Visit(folder);
+            return true;
+        }
+
         if (!SamePath(current, folder))
         {
             tab.Extension = null;

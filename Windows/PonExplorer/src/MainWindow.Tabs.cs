@@ -63,11 +63,22 @@ public partial class MainWindow
         if (cached is null && tab == next && next.Entries is not null) RecentFolders.Visit(next.Folder);
     }
 
-    void OpenTab(string folder, bool show, int? index = null)
+    // 末尾の \ の有無だけの違いは同じフォルダとみなす
+    Tab? ExistingTab(string folder, Tab? except = null) => tabs.FirstOrDefault(t => t != except
+        && SamePath(Path.TrimEndingDirectorySeparator(t.Folder), Path.TrimEndingDirectorySeparator(folder)));
+
+    Tab OpenTab(string folder, bool show, int? index = null)
     {
+        // 同じフォルダのタブがあれば、新しいタブは作らず既存をアクティブにする
+        if (ExistingTab(folder) is { } existing)
+        {
+            TabStrip.SelectedItem = existing;
+            return existing;
+        }
         var added = new Tab(folder);
         tabs.Insert(index ?? tabs.IndexOf(tab) + 1, added);
         if (show) TabStrip.SelectedItem = added;
+        return added;
     }
 
     void NewTab() => OpenTab(PathText.Computer, true, tabs.Count);
@@ -246,8 +257,15 @@ public partial class MainWindow
             return;
         }
         index = Math.Min(index, tabs.Count);
-        for (var i = 0; i < folders.Count; i++) OpenTab(folders[i], false, index + i);
-        TabStrip.SelectedIndex = index;
+        Tab? first = null;
+        var at = index;
+        foreach (var folder in folders)
+        {
+            var count = tabs.Count;
+            first ??= OpenTab(folder, false, at);
+            if (tabs.Count > count) at++; // 既存のタブを使った分は挿入位置を進めない
+        }
+        if (first is not null) TabStrip.SelectedItem = first;
     }
 
     // ---- ホイールで切り替え ----
