@@ -70,7 +70,7 @@ public partial class MainWindow
                 break;
             default:
                 var cut = menu.Verb(id) == "cut";
-                Run(menu, id, Path.GetDirectoryName(items[0].FullPath) ?? items[0].FullPath, at, into: items[0].FullPath);
+                Run(menu, id, Path.GetDirectoryName(items[0].FullPath) ?? items[0].FullPath, at, into: items[0].FullPath, paths: items.Select(x => x.FullPath));
                 if (cut) MarkCut(items);
                 break;
         }
@@ -174,7 +174,7 @@ public partial class MainWindow
         if (creates) NameCreated(before);
     }
 
-    void Run(ShellMenu menu, int id, string folder, ScreenPoint at, bool wait = false, string? into = null)
+    void Run(ShellMenu menu, int id, string folder, ScreenPoint at, bool wait = false, string? into = null, IEnumerable<string>? paths = null)
     {
         if (id == 0) return;
         if (menu.Own(id) is { } own)
@@ -186,7 +186,7 @@ public partial class MainWindow
         var step = menu.Verb(id) switch
         {
             "paste" => ClipboardStep(into ?? folder),
-            "delete" => UndoLog.Deleted,
+            "delete" => UndoLog.Deleted(paths ?? []),
             _ => null,
         };
         try
@@ -219,7 +219,7 @@ public partial class MainWindow
         var id = menu.Track(at.X, at.Y);
         if (menu.Verb(id) is "open" or "explore") await GoToPlace(place);
         else if (menu.Verb(id) == "opennewwindow") OpenWindow(place.FullPath);
-        else Run(menu, id, place.FullPath, at);
+        else Run(menu, id, place.FullPath, at, paths: [place.FullPath]);
     }
 
     ShellMenu PlaceMenu(Place place, bool marked, bool found, bool recent = false)
@@ -348,10 +348,23 @@ public partial class MainWindow
     {
         while (UndoLog.Take() is { } step)
         {
+            if (step.DeletedPaths.Length > 0)
+            {
+                var restored = await Task.Run(() => RecycleBin.Restore(step.DeletedPaths));
+                if (restored.Count > 0)
+                {
+                    var here = restored.Where(p => SamePath(Path.GetDirectoryName(p)!, current)).ToList();
+                    if (here.Count > 0 && !IsDeep) await ReadAndSelect(_ => here);
+                    else await Reload();
+                    if (restored.Count < step.DeletedPaths.Length)
+                        ShowMessage($"削除のうち {step.DeletedPaths.Length - restored.Count} 個はごみ箱に無かった。");
+                }
+                else ShowMessage("削除した物はごみ箱に無い。もう 1 回押すと、その前の作業を戻す。");
+                return;
+            }
             if (step.Changes.Count == 0)
             {
-                var hint = step.Name == UndoLog.Deleted.Name ? "ごみ箱からは戻せる。" : "";
-                ShowMessage($"直前の{step.Name}は元に戻せない。{hint}もう 1 回押すと、その前の作業を戻す。");
+                ShowMessage($"直前の{step.Name}は元に戻せない。もう 1 回押すと、その前の作業を戻す。");
                 return;
             }
             var (ready, untouched) = await Task.Run(() => (step.Changes.Where(c => c.CanRevert).ToList(), step.Changes.TrueForAll(c => Path.Exists(c.From))));

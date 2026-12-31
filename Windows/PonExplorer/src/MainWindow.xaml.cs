@@ -578,7 +578,7 @@ public partial class MainWindow : Window
         try
         {
             ShellMenu.Recycle(Handle, paths);
-            UndoLog.Note(UndoLog.Deleted);
+            UndoLog.Note(UndoLog.Deleted(paths));
         }
         catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException)
         {

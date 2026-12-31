@@ -10,8 +10,8 @@ sealed record Change(string From, string To, bool Taken)
     public bool CanRevert => !Taken && Path.Exists(To) && (!Path.Exists(From) || string.Equals(From, To, StringComparison.OrdinalIgnoreCase));
 }
 
-// Changes が空なら、元に戻せない作業
-sealed record Step(string Name, List<Change> Changes);
+// Changes が空でも、DeletedPaths があればごみ箱から戻せる作業
+sealed record Step(string Name, List<Change> Changes, string[] DeletedPaths);
 
 // Ctrl+Z で戻す作業。戻せるのは名前の変更と移動だけ。間にコピーや削除があった時に、
 // 気付かないままもっと前の作業を戻さないよう、それらも覚えておく
@@ -20,8 +20,8 @@ static class UndoLog
     const int Limit = 50;
     static readonly List<Step> steps = [];
 
-    public static Step Copied => new("コピー", []);
-    public static Step Deleted => new("削除", []);
+    public static Step Copied => new("コピー", [], []);
+    public static Step Deleted(IEnumerable<string> paths) => new("削除", [], [.. paths]);
 
     public static void Note(Step? step)
     {
@@ -39,11 +39,11 @@ static class UndoLog
     }
 
     // 動かす前に呼ぶ。実際に動いたかどうかは、戻す時にファイルを見て決める
-    public static Step Renamed(string from, string to) => new("名前の変更", [Plan(from, to)]);
+    public static Step Renamed(string from, string to) => new("名前の変更", [Plan(from, to)], []);
 
     public static Step Moved(IEnumerable<string> paths, string into) => new("移動", paths
         .Where(p => Path.GetFileName(p).Length > 0 && !string.Equals(Path.GetDirectoryName(p), into, StringComparison.OrdinalIgnoreCase))
-        .Select(p => Plan(p, Path.Combine(into, Path.GetFileName(p)))).ToList());
+        .Select(p => Plan(p, Path.Combine(into, Path.GetFileName(p)))).ToList(), []);
 
     // 直前の作業で folder が動いた先。動いていなければ null
     public static string? MovedTo(string folder) => steps.LastOrDefault()?.Changes
