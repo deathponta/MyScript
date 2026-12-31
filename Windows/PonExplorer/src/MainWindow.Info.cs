@@ -16,6 +16,7 @@ public partial class MainWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             WindowStyle = WindowStyle.SingleBorderWindow,
             ResizeMode = ResizeMode.NoResize,
+            SizeToContent = SizeToContent.Height,
             Background = (Brush)FindResource("Ice"),
             Foreground = (Brush)FindResource("Ink"),
             FontFamily = (FontFamily)FindResource("Round"),
