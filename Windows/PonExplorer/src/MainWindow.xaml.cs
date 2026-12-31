@@ -1227,7 +1227,7 @@ public partial class MainWindow : Window
     Func<Task>? FileAction(ModifierKeys modifiers, Key key) => (modifiers, key) switch
     {
         // ドライブを丸ごと消したりコピーしたりさせない
-        (ModifierKeys.Control, Key.C or Key.X or Key.V or Key.D) or (ModifierKeys.None, Key.F2) when AtComputer =>
+        (ModifierKeys.Control, Key.C or Key.X or Key.V or Key.D) or (ModifierKeys.None, Key.F2 or Key.Delete) when AtComputer =>
             () => Done(() => ShowMessage("ドライブの一覧では使えない。")),
         (ModifierKeys.Control, Key.C) => () => Done(CopySelected),
         (ModifierKeys.Control | ModifierKeys.Shift, Key.C) => () => Done(() =>
@@ -1237,7 +1237,7 @@ public partial class MainWindow : Window
         (ModifierKeys.Control, Key.X) => () => Done(CutSelected),
         (ModifierKeys.Control, Key.Z) => Undo,
         (ModifierKeys.Control, Key.V) => () => Done(Paste),
-        (ModifierKeys.Control, Key.D) => DeleteSelected,
+        (ModifierKeys.Control, Key.D) or (ModifierKeys.None, Key.Delete) => DeleteSelected,
         (ModifierKeys.None, Key.F2) => () => Done(RenameSelected),
         _ => null,
     };
