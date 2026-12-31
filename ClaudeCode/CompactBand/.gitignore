@@ -1,0 +1,4 @@
+# Claude Code が読み込み時に自動で作る物
+.claude-plugin/types/
+tsconfig.json
+tsconfig.check.json

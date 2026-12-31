@@ -1,0 +1,7 @@
+{
+  "name": "compact-band",
+  "version": "0.1.7",
+  "description": "Row above the prompt: context fill, a compact preset picker and a Compact button",
+  "author": { "name": "user" },
+  "types": "./types/index.d.ts"
+}
