@@ -5,13 +5,18 @@ public static class AppVersion
 {
     public const int Major = 1;
     public const int Minor = 0;
-    public const int Patch = 0;
+    public const int Patch = 1;
 
     public static string Text => $"v{Major}.{Minor}.{Patch}";
 
     // 更新履歴は新しい順。新リリースは先頭に足す
     public static readonly Release[] History =
     [
+        new("v1.0.1", "2026-12-31",
+        [
+            "Delete キーでファイルをごみ箱へ削除できるようにする",
+            "info ダイアログの高さを内容に合わせる",
+        ]),
         new("v1.0.0", "2026-12-31",
         [
             "バージョン表示の info ボタンを追加",
