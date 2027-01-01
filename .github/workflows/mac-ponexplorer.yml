@@ -14,10 +14,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - run: swift build --build-tests 2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error|warning: (var|unused)|Compiling|Build" | sort -u | tail -150; exit ${PIPESTATUS[0]}
+      - name: build
         shell: bash
-      - run: PONEXPLORER_SHOTS="$RUNNER_TEMP/shots" swift test 2>&1 | tail -150; exit ${PIPESTATUS[0]}
+        run: |
+          set -o pipefail
+          swift build --build-tests 2>&1 | grep -vE '^\[[0-9]+/[0-9]+\]'
+      - name: test
         shell: bash
+        run: |
+          set -o pipefail
+          PONEXPLORER_SHOTS="$RUNNER_TEMP/shots" swift test 2>&1 | tail -150
       - if: always()
         uses: actions/upload-artifact@v4
         with:
