@@ -190,10 +190,12 @@ final class FileListView: FlippedView, NSDraggingSource, NSTextFieldDelegate {
         browser.selectionChanged()
     }
 
-    func setMode(_ next: ViewMode) {
+    // settle で、見出しの有無に合わせた高さへ直してもらってから、選んだ行を見せる
+    func setMode(_ next: ViewMode, settle: () -> Void) {
         let keep = rows.firstIndex { selection.contains($0.fullPath) } ?? indexes(in: visibleRect).first
         mode = next
         enclosingScrollView?.contentView.scroll(to: .zero)
+        settle()
         relayout()
         if let keep { reveal(keep) }
     }
@@ -698,7 +700,7 @@ final class FileListView: FlippedView, NSDraggingSource, NSTextFieldDelegate {
 }
 
 // 一覧表示では、普通の縦のホイールでも横へ送る。⌘ か Ctrl を押しながらなら、表示を切り替える
-final class FileScrollView: NSScrollView {
+final class FileScrollView: ThinScrollView {
     private var wheel = WheelSteps()
 
     override func scrollWheel(with event: NSEvent) {

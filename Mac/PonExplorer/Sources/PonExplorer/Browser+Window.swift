@@ -153,9 +153,10 @@ extension Browser {
         } else {
             window.setContentSize(NSSize(width: max(720, settings.width), height: max(400, settings.height)))
             window.center()
+            window.setFrame(Browser.reachable(window.frame), display: false)
         }
         normalFrame = window.frame
-        if settings.maximized { window.zoom(nil) }
+        if settings.maximized && !window.isZoomed { window.zoom(nil) }
     }
 
     // モニターを外したり解像度を下げたりして、つかめない所へ出そうな時だけ、近いモニターの中へ寄せる
@@ -244,6 +245,11 @@ final class RootView: FlippedView {
         popover.appearance = NSAppearance(named: .aqua)
         browser.panel.prepare()
         popover.show(relativeTo: gear.bounds, of: gear, preferredEdge: .maxY)
+    }
+
+    func relayoutMain() {
+        main.needsLayout = true
+        layoutSubtreeIfNeeded()
     }
 
     func closeSettings() { popover.close() }
@@ -356,7 +362,7 @@ private final class MainPanel: FlippedView {
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay // 太いバーだと、出たり消えたりするたびに並びの幅が変わる
+        scroll.scrollerStyle = .overlay
         scroll.documentView = browser.list
         addSubview(browser.header)
         addSubview(scroll)

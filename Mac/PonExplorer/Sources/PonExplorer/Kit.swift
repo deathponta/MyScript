@@ -10,20 +10,22 @@ enum Fonts {
 
 extension NSFont {
     var lineHeight: CGFloat { ceil(ascender - descender + leading) }
+    // 行間は文字の下に付く。その半分だけ下げると、文字が縦の中央に来る
+    var sink: CGFloat { leading / 2 }
 }
 
 extension String {
     func width(_ font: NSFont) -> CGFloat { ceil((self as NSString).size(withAttributes: [.font: font]).width) }
 
-    // 1 行なら rect の縦の中央に、はみ出す分を「…」にして描く。lines が 2 以上なら上から折り返す
-    func draw(in rect: NSRect, _ font: NSFont, _ color: NSColor, _ alignment: NSTextAlignment = .left, lines: Int = 1) {
+    // 1 行なら rect の縦の中央に、はみ出す分を「…」にして描く。lines が 2 以上なら上から折り返す。prose は文章で、行頭に「、」を置かない
+    func draw(in rect: NSRect, _ font: NSFont, _ color: NSColor, _ alignment: NSTextAlignment = .left, lines: Int = 1, prose: Bool = false) {
         if rect.width <= 0 { return }
         let style = NSMutableParagraphStyle()
         style.alignment = alignment
-        style.lineBreakMode = lines > 1 ? .byCharWrapping : .byTruncatingTail
+        style.lineBreakMode = prose ? .byWordWrapping : lines > 1 ? .byCharWrapping : .byTruncatingTail
         let height = lines > 1 ? rect.height : font.lineHeight
-        let area = NSRect(x: rect.minX, y: lines > 1 ? rect.minY : rect.midY - height / 2, width: rect.width, height: height)
-        (self as NSString).draw(with: area, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+        let area = NSRect(x: rect.minX, y: lines > 1 ? rect.minY : rect.midY - height / 2 + font.sink, width: rect.width, height: height)
+        (self as NSString).draw(with: area, options: prose ? [.usesLineFragmentOrigin, .usesFontLeading] : [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                                 attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style], context: nil)
     }
 }
@@ -155,6 +157,14 @@ class FlippedView: NSView {
     }
 
     func point(_ event: NSEvent) -> NSPoint { convert(event.locationInWindow, from: nil) }
+}
+
+// 細いバーのスクロール。太いバーだと、出たり消えたりするたびに並びの幅が変わる。macOS が環境に合わせて太い形へ戻すので、固定する
+class ThinScrollView: NSScrollView {
+    override var scrollerStyle: NSScroller.Style {
+        get { .overlay }
+        set { super.scrollerStyle = .overlay }
+    }
 }
 
 // 下のビューへマウスを通す、落とす先を囲む枠

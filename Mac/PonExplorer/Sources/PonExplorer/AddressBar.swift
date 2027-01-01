@@ -62,7 +62,7 @@ final class AddressBar: FlippedView, NSDraggingSource, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         let height = Fonts.round(13).lineHeight + 4
-        field.frame = NSRect(x: 14, y: bounds.midY - height / 2, width: max(0, bounds.width - 14 - 44), height: height)
+        field.frame = NSRect(x: 14, y: bounds.midY - height / 2 + Fonts.round(13).sink, width: max(0, bounds.width - 14 - 44), height: height)
         scrolled = max(0, total - strip.width)
     }
 
@@ -304,7 +304,7 @@ final class SearchBar: FlippedView, NSTextFieldDelegate {
         deepBox.sizeToFit()
         deepBox.setFrameOrigin(NSPoint(x: bounds.width - deepBox.frame.width - 12, y: bounds.midY - deepBox.frame.height / 2))
         let height = Fonts.round(13).lineHeight + 4
-        field.frame = NSRect(x: 34, y: bounds.midY - height / 2, width: max(0, clear.minX - 38), height: height)
+        field.frame = NSRect(x: 34, y: bounds.midY - height / 2 + Fonts.round(13).sink, width: max(0, clear.minX - 38), height: height)
     }
 
     override func draw(_ dirtyRect: NSRect) {

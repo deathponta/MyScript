@@ -381,10 +381,11 @@ final class Browser: NSObject, NSWindowDelegate {
     // ---- 表示の切り替え ----
 
     private func showView(_ next: ViewMode) {
-        list.setMode(next)
-        header.isHidden = next != .details
-        root.showButtons()
-        root.needsLayout = true
+        list.setMode(next) {
+            header.isHidden = next != .details
+            root.showButtons()
+            root.relayoutMain()
+        }
     }
 
     func switchView(_ next: ViewMode) {

@@ -192,6 +192,8 @@ final class CoreTests: XCTestCase {
         defer { browser.window.close() }
         await until("一覧が出る") { browser.list.rows.count == 62 }
         snapshot(browser, "details")
+        XCTAssertTrue(NSScreen.screens.contains { $0.visibleFrame.contains(browser.window.frame) }, "窓が画面に収まる: \(browser.window.frame)")
+        XCTAssertEqual(browser.list.frame.width, browser.list.enclosingScrollView?.frame.width)
         XCTAssertEqual(browser.list.rows.first?.name, "sub")
 
         browser.list.select([path("file3.txt")])
@@ -206,10 +208,14 @@ final class CoreTests: XCTestCase {
 
         browser.switchView(.compact)
         snapshot(browser, "compact")
+        XCTAssertEqual(browser.list.enclosingScrollView?.frame.minY, 7, "見出しの場所を空けない")
         browser.switchView(.thumbnails)
         browser.list.select([path("pink.png")])
         browser.list.reveal(try XCTUnwrap(browser.list.rows.firstIndex { $0.name == "pink.png" }))
         snapshot(browser, "thumbnails-before")
+        await until("絵ができる", 30) {
+            browser.list.rows.first { $0.name == "pink.png" }.flatMap { Thumbnails.shared.picture($0, isWanted: { true }, done: {}, stale: {}) } != nil
+        }
         await until("絵が保存される", 30) { ((try? FileManager.default.contentsOfDirectory(atPath: SettingsStore.folder + "/local.cache")) ?? []).contains { $0.hasSuffix(".heic") } }
         snapshot(browser, "thumbnails")
         browser.switchView(.details)
@@ -235,6 +241,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(browser.current, folder)
         browser.reopenTab()
         XCTAssertEqual(browser.tabs.count, 2)
+        await until("PC を読み直す") { browser.atComputer && !browser.list.rows.isEmpty }
 
         browser.panelColor = RGB(0x1E1E1E)
         browser.boxColor = RGB(0x202040)

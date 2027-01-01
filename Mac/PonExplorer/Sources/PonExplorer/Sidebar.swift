@@ -32,7 +32,7 @@ final class Sidebar: FlippedView {
     required init?(coder: NSCoder) { fatalError("使わない") }
 
     private static func scroll(_ list: SideList) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = ThinScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -175,7 +175,7 @@ final class SideList: FlippedView, NSDraggingSource {
     override func draw(_ dirtyRect: NSRect) {
         let theme = browser.theme
         if places.isEmpty && kind == .bookmarks {
-            "フォルダをここへドラッグするか、アドレスバーの星を押すと並ぶ。".draw(in: NSRect(x: 8, y: 4, width: bounds.width - 16, height: 80), Fonts.round(12), theme[.panelInkSoft], lines: 4)
+            "フォルダをここへドラッグするか、アドレスバーの星を押すと並ぶ。".draw(in: NSRect(x: 8, y: 4, width: bounds.width - 16, height: 80), Fonts.round(12), theme[.panelInkSoft], lines: 4, prose: true)
         }
         for (index, place) in places.enumerated() where area(index).intersects(dirtyRect) {
             let area = self.area(index), isCurrent = samePath(place.path, browser.current)
