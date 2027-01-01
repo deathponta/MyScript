@@ -1,0 +1,6 @@
+/.build/
+/PonExplorer.app/
+/local.settings*
+/local.cache/
+/local.folder*
+.DS_Store
