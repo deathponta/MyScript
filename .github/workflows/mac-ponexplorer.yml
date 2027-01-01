@@ -1,0 +1,36 @@
+name: Mac PonExplorer
+on:
+  push:
+    branches: [mac-ponexplorer]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: Mac/PonExplorer
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build --build-tests 2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error|warning: (var|unused)|Compiling|Build" | sort -u | tail -150; exit ${PIPESTATUS[0]}
+        shell: bash
+      - run: PONEXPLORER_SHOTS="$RUNNER_TEMP/shots" swift test 2>&1 | tail -150; exit ${PIPESTATUS[0]}
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+      - name: app
+        run: |
+          bash build.sh
+          PONEXPLORER_DATA="$RUNNER_TEMP/data" PonExplorer.app/Contents/MacOS/PonExplorer "$HOME" & pid=$!
+          mkdir -p "$RUNNER_TEMP/data"
+          sleep 12
+          kill -0 $pid && echo "起動したまま"
+          osascript -e 'tell application id "local.ponexplorer" to quit' || true
+          sleep 3
+          cat "$RUNNER_TEMP/data/local.settings"
