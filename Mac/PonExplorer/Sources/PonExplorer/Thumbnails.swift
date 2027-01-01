@@ -108,6 +108,9 @@ final class Thumbnails {
     }
 
     private nonisolated static func extract(_ path: String) -> CGImage? {
+        // 文字だけのファイルは白い紙になり、白い一覧では見えない。Windows 版と同じく種類の絵を出す
+        if let type = UTType(filenameExtension: (path as NSString).pathExtension), type.conforms(to: .text), !type.conforms(to: .image) { return nil }
+
         // クラウドにしか無いファイルは、絵のためだけにダウンロードさせない
         let dataless: UInt32 = 0x4000_0000
         var info = stat()
