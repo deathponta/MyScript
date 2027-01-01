@@ -502,7 +502,12 @@ def offer_delete(chosen):
         (delete_opencode if chosen["tool"] == "opencode" else delete_claude)(chosen)
     except (SystemExit, OSError, subprocess.TimeoutExpired) as e:
         return str(e).removeprefix("失敗: ")
-    print("元のセッションを消した。控えはごみ箱にある")
+    if chosen["tool"] == "opencode":
+        print("元のセッションを消した。控えはごみ箱にある")
+    else:
+        # アプリは一覧を別に記録していて、会話ファイルが消えても行を残す。外から行を消す口は無い
+        print("元の会話ファイルをごみ箱へ送った。\n"
+              f"Claude アプリの一覧に「{shorten(mask(chosen['title'])) or chosen['id']}」の行が残る。アプリで削除しろ")
     return None
 
 
