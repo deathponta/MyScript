@@ -4,39 +4,45 @@ on:
     branches: [mac-ponexplorer]
 permissions:
   contents: read
+concurrency:
+  group: mac-ponexplorer
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: Mac/PonExplorer
 jobs:
-  build:
+  test:
     runs-on: macos-15
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: Mac/PonExplorer
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: swift --version
       - name: build
-        shell: bash
         run: |
           set -o pipefail
           swift build --build-tests 2>&1 | grep -vE '^\[[0-9]+/[0-9]+\]'
       - name: test
-        shell: bash
         run: |
           set -o pipefail
-          PONEXPLORER_SHOTS="$RUNNER_TEMP/shots" swift test 2>&1 | tail -150
+          PONEXPLORER_SHOTS="$RUNNER_TEMP/shots" swift test --skip-build 2>&1 | tail -150
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: shots
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
+  app:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
       - name: app
         run: |
           bash build.sh
-          PONEXPLORER_DATA="$RUNNER_TEMP/data" PonExplorer.app/Contents/MacOS/PonExplorer "$HOME" & pid=$!
           mkdir -p "$RUNNER_TEMP/data"
-          sleep 12
-          kill -0 $pid && echo "起動したまま"
-          osascript -e 'tell application id "local.ponexplorer" to quit' || true
-          sleep 3
+          PONEXPLORER_DATA="$RUNNER_TEMP/data" PonExplorer.app/Contents/MacOS/PonExplorer "$HOME" & pid=$!
+          for i in $(seq 20); do sleep 0.5; kill -0 $pid; done
+          echo "起動したまま"
+          osascript -e 'tell application id "local.ponexplorer" to quit'
+          for i in $(seq 20); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
           cat "$RUNNER_TEMP/data/local.settings"
